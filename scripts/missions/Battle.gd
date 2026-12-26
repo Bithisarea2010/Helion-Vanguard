@@ -227,6 +227,14 @@ func _unhandled_input(event: InputEvent) -> void:
 func _input(event: InputEvent) -> void:
 	if over or _initializing or cam_rig == null or hud == null:
 		return
+	if event.is_action_pressed("toggle_enemies") and not get_tree().paused:
+		# A combat order needs hostiles to complete. Confirm recall instead
+		# of awarding a victory or silently erasing an unfinished objective.
+		open_pause_menu()
+		var recall := _pause_panel.find_child("RecallPeaceful",true,false) if _pause_panel else null
+		if recall: recall.grab_focus.call_deferred()
+		get_viewport().set_input_as_handled()
+		return
 	if event.is_action_pressed("pause"):
 		if cam_rig.mode == CameraRig.Mode.PHOTO:
 			cam_rig.toggle_photo()
@@ -703,13 +711,24 @@ func open_pause_menu() -> void:
 		["RESUME", func(): close_pause_menu()],
 		["RESTART MISSION", func(): Game.start_mission(mission_id)],
 		["SETTINGS", func(): _open_settings()],
+		["RETURN TO ORBIT", _recall.bind(false)],
+		["ENEMIES OFF   /   RECALL TO ORBIT", _recall.bind(true)],
 		["ABANDON — MAIN MENU", func(): Game.goto_menu()],
 	])
 	overlay_layer.add_child(_pause_panel)
 
+func _recall(peaceful: bool) -> void:
+	if SceneFlow._busy or over: return
+	over = true
+	process_mode = Node.PROCESS_MODE_DISABLED
+	release_mouse()
+	Game.return_to_flight(peaceful)
+
 func close_pause_menu() -> void:
 	if over:
-		if _debrief_panel: Game.goto_menu()
+		if _debrief_panel:
+			if Game.return_plan.is_empty(): Game.goto_menu()
+			else: Game.return_to_flight()
 		return
 	# Esc while in photo mode exits photo mode instead of unpausing blindly
 	if _pause_panel == null and cam_rig and cam_rig.mode == CameraRig.Mode.PHOTO:
@@ -750,6 +769,9 @@ func _build_menu_panel(title: String, entries: Array) -> Control:
 	vb.add_child(t)
 	for e in entries:
 		var b := Styles.button(e[0], 18)
+		if e[0].begins_with("ENEMIES OFF"):
+			b.name = "RecallPeaceful"
+			b.tooltip_text = "Leave this operation without a score and resume peaceful flight."
 		b.pressed.connect(e[1])
 		vb.add_child(b)
 		if vb.get_child_count() == 2:

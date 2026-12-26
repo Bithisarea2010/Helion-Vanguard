@@ -57,6 +57,11 @@ static func attach(parent_world: Node, emitter: Node3D, col: Color, w := 0.55,
 	parent_world.add_child(t)
 	return t
 
+# Ribbons retain world-space history. Shift the samples as a unit so the
+# next sample cannot draw a streak across the previous coordinate frame.
+func shift_origin(offset: Vector3) -> void:
+	for point in _pts: point.p -= offset
+
 func _process(delta: float) -> void:
 	if socket == null or not is_instance_valid(socket):
 		queue_free()

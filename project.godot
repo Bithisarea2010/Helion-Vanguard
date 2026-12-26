@@ -7,7 +7,7 @@ config_version=5
 [application]
 
 config/name="Helion Vanguard"
-config/version="2.0.0"
+config/version="2.0.1"
 config/description="Fly combat sorties or travel from orbit to the surface of Elysian, Vesper and Selene."
 run/main_scene="res://scenes/Boot.tscn"
 config/use_custom_user_dir=true

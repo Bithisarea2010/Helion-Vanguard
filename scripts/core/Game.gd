@@ -2,9 +2,10 @@ extends Node
 ## Helion Vanguard — global game state, settings, input map, save system.
 
 signal settings_changed
+signal enemies_changed(enabled: bool)
 signal mission_ended(victory: bool, stats: Dictionary)
 
-const VERSION := "2.0.0"
+const VERSION := "2.0.1"
 const SETTINGS_PATH := "user://settings.cfg"
 const SAVE_PATH := "user://save.cfg"
 const MIN_RENDER_SCALE := 0.50
@@ -17,6 +18,9 @@ enum VSyncMode { OFF, ON, ADAPTIVE }
 # Each binding: {t:"key", c:physical keycode} | {t:"mouse", b:index}
 #             | {t:"jbtn", b:index} | {t:"jaxis", a:axis, v:sign}
 const DEFAULT_BINDINGS := {
+	"toggle_enemies": [{"t":"key","c":KEY_Y}],
+	"pursuit": [{"t":"key","c":KEY_Z}],
+	"exp_flares": [{"t":"key","c":KEY_1}],
 	"thrust_forward": [{"t": "key", "c": KEY_W}, {"t": "jaxis", "a": JOY_AXIS_TRIGGER_RIGHT, "v": 1.0}],
 	"thrust_back": [{"t": "key", "c": KEY_S}, {"t": "jaxis", "a": JOY_AXIS_TRIGGER_LEFT, "v": 1.0}],
 	"strafe_left": [{"t": "key", "c": KEY_A}, {"t": "jaxis", "a": JOY_AXIS_RIGHT_X, "v": -1.0}],
@@ -69,6 +73,9 @@ const DEFAULT_BINDINGS := {
 }
 
 const ACTION_LABELS := {
+	"toggle_enemies": "Toggle enemies in flight",
+	"pursuit": "Track selected contact (hold)",
+	"exp_flares": "Deploy flares on patrol",
 	"thrust_forward": "Forward thrust", "thrust_back": "Brake / reverse",
 	"strafe_left": "Strafe left", "strafe_right": "Strafe right",
 	"roll_left": "Roll left", "roll_right": "Roll right",
@@ -117,6 +124,7 @@ const SETTINGS_DEFAULTS := {
 	"control_smoothing": 0.55,      # 0 = raw and twitchy, 1 = heavily filtered
 	"invert_y": false,
 	"aim_assist": true,
+	"enemies": true,
 	"camera_shake": 1.0,
 	"fov_motion": 0.65,
 	"flash_intensity": 0.65,
@@ -182,7 +190,7 @@ var save := {
 
 var current_mission := "instant_action"
 var current_mode := "fight"
-var explore_options := {"ship": "vanguard", "destination": 0, "cinematics": 1, "weather": 1, "time_of_day": 0.035, "autodescent": false, "cove": false}
+var explore_options := {"ship": "vanguard", "destination": 0, "cinematics": 1, "weather": 1, "time_of_day": 0.035, "autodescent": false, "cove": false, "patrol": {}}
 var pad_active := false
 var _hermetic := false          # --defaults: ignore and never write settings.cfg
 ## `--uncapped` must survive every later `apply_video_settings()`.
@@ -220,7 +228,9 @@ func _enter_tree() -> void:
 	# Apply launch overrides before the first native-window transition. On
 	# macOS, going fullscreen and back during _ready races the OS animation.
 	for arg in OS.get_cmdline_user_args():
-		if arg == "--windowed":
+		if arg in ["--peaceful","--enemies"]:
+			settings.enemies = arg == "--enemies"
+		elif arg == "--windowed":
 			settings.display_mode = DisplayMode.WINDOWED
 			settings.window_size = Vector2i(1280, 720)
 		elif arg.begins_with("--seed="):
@@ -346,11 +356,23 @@ func _make_event(b: Dictionary) -> InputEvent:
 	return null
 
 func _setup_input_map() -> void:
+	# A 2.0.0 pilot may already have assigned Y, Z or 1. Preserve the
+	# custom mapping, moving only unconfigured shortcuts to a free key.
+	var occupied := {}
+	for events: Array in settings.bindings.values():
+		for binding in events:
+			if binding.t=="key": occupied[binding.c] = true
 	for action in DEFAULT_BINDINGS:
 		if not InputMap.has_action(action):
 			InputMap.add_action(action, 0.25)
 		InputMap.action_erase_events(action)
 		var binds: Array = settings.bindings.get(action, DEFAULT_BINDINGS[action])
+		if action in ["toggle_enemies","pursuit","exp_flares"] and not settings.bindings.has(action) and occupied.has(binds[0].c):
+			for fallback in [KEY_I,KEY_O,KEY_4,KEY_5,KEY_6,KEY_7,KEY_8,KEY_9,KEY_0]:
+				if not occupied.has(fallback):
+					binds = [{"t":"key","c":fallback}]
+					occupied[fallback] = true
+					break
 		for b in binds:
 			var ev := _make_event(b)
 			if ev:
@@ -494,6 +516,7 @@ func _normalize_settings() -> void:
 	settings.control_smoothing = clampf(_as_float(settings.get("control_smoothing"),
 		d.control_smoothing), 0.0, 1.0)
 	settings.invert_y = bool(settings.get("invert_y", d.invert_y))
+	settings.enemies = settings.enemies if settings.get("enemies") is bool else d.enemies
 	settings.aim_assist = bool(settings.get("aim_assist", d.aim_assist))
 	settings.camera_shake = clampf(_as_float(settings.get("camera_shake"), d.camera_shake), 0.0, 1.5)
 	for key in ["fov_motion", "flash_intensity"]:
@@ -728,7 +751,38 @@ func record_mission(id: String, stats: Dictionary) -> void:
 	save_game()
 
 # =================================================================== FLOW
+# Authored deployments have their own fleet and mission director. Their exit
+# vector, ship and local conditions follow the flight that dispatched them.
+var return_plan: Dictionary = {}
+
+func set_enemies(enabled: bool) -> void:
+	if settings.enemies == enabled: return
+	settings.enemies = enabled
+	mark_settings_dirty()
+	save_settings()
+	enemies_changed.emit(enabled)
+
+func dispatch(id: String, plan: Dictionary) -> void:
+	if SceneFlow._busy or not settings.enemies or not MissionDefs.MISSIONS.has(id): return
+	return_plan = plan.duplicate(true)
+	return_plan.autodescent = false
+	var craft := str(return_plan.get("ship",save.selected_ship))
+	if ShipDB.SHIPS.has(craft) and craft != save.selected_ship:
+		save.selected_ship = craft
+		mark_save_dirty()
+		save_game()
+	start_mission(id)
+
+func return_to_flight(peaceful := false) -> void:
+	if SceneFlow._busy: return
+	if peaceful: set_enemies(false)
+	var plan := return_plan.duplicate(true)
+	if plan.is_empty(): plan = {"ship":save.selected_ship}
+	start_explore(plan)
+
 func goto_menu(tab := "") -> void:
+	if SceneFlow._busy: return
+	return_plan.clear()
 	get_tree().paused = false
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 	SceneFlow.transition_to("res://scenes/MainMenu.tscn", {
@@ -741,6 +795,9 @@ func goto_menu(tab := "") -> void:
 
 func start_mission(id: String) -> void:
 	if SceneFlow._busy:
+		return
+	if not settings.enemies:
+		return_to_flight()
 		return
 	current_mode = "fight"
 	if not MissionDefs.MISSIONS.has(id):
@@ -765,8 +822,9 @@ func start_mission(id: String) -> void:
 func start_explore(options: Dictionary = {}) -> void:
 	if SceneFlow._busy:
 		return
+	return_plan.clear()
 	current_mode = "explore"
-	explore_options = {"ship": save.selected_ship, "destination": 0, "cinematics": 1, "weather": 1, "time_of_day": 0.035, "autodescent": false, "cove": false}
+	explore_options = {"ship": save.selected_ship, "destination": 0, "cinematics": 1, "weather": 1, "time_of_day": 0.035, "autodescent": false, "cove": false, "patrol": {}}
 	for key in explore_options:
 		if options.has(key): explore_options[key] = options[key]
 	if not ShipDB.SHIPS.has(str(explore_options.ship)): explore_options.ship = "vanguard"
@@ -775,9 +833,9 @@ func start_explore(options: Dictionary = {}) -> void:
 	get_tree().paused = false
 	SceneFlow.transition_to("res://scenes/Explore.tscn", {
 		"kind": "explore", "min_present_seconds": 0.0,
-		"eyebrow": "VANGUARD SURVEY CORPS  //  EXPEDITION 01",
+		"eyebrow": "HELION COMMAND  //  FLIGHT PLAN",
 		"title": ["ELYSIAN", "VESPER", "SELENE"][explore_options.destination],
-		"subtitle": "Planetfall   /   Surface survey",
+		"subtitle": "Planetfall   /   "+("Armed patrol" if settings.enemies else "Peaceful flight"),
 		"detail": "Preparing orbital navigation and surface telemetry",
 	})
 

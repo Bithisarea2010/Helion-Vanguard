@@ -43,6 +43,18 @@ func _ready() -> void:
 	_mmi.custom_aabb = AABB(Vector3.ONE * -20000.0, Vector3.ONE * 40000.0)
 	add_child(_mmi)
 
+## The battle arena is stationary. Planetary flight translates the local
+## origin while rounds are in flight. Only positions change, never velocities.
+func shift_origin(offset: Vector3) -> void:
+	for shot in _active: shot.pos -= offset
+	for child in get_children():
+		if child is Node3D and child != _mmi: child.position -= offset
+	if not _active.is_empty(): _upload_instances()
+
+func cease_fire() -> void:
+	_active.clear()
+	_mm.visible_instance_count = 0
+
 func has_bullet_capacity() -> bool:
 	return _active.size() < POOL
 

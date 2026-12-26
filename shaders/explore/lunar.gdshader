@@ -239,6 +239,16 @@ void fragment() {
 			dust += (fleck.x-.46)*amount*.96;
 			gradient += sand*amount;
 		}
+		if (quality>1 && metres<19.) {
+			// Last metre of powder, rolled onto a different face so small
+			// glassy beads don't stack over the same larger fragments.
+			vec3 grit;
+			vec2 fines = powder(chips,local_pos.zxy+vec3(.23,.59,.78),w.zxy,grit);
+			float amount = 1.-smoothstep(4.,19.,metres);
+			cavity *= mix(1.,fines.y,.53*amount);
+			dust += (fines.x-.46)*.51*amount;
+			gradient += grit.yzx*(.69*amount);
+		}
 	}
 
 	// Low-albedo mare basalts, lighter highland regolith and fresh ejected
@@ -247,7 +257,11 @@ void fragment() {
 	vec3 highland = vec3(.139,.145,.158);
 	vec3 albedo = mix(mare,highland,smoothstep(.22,.62,minerals));
 	albedo = mix(albedo,vec3(.256,.275,.293),smoothstep(.58,.93,minerals));
-	albedo *= clamp(.96+(mottling-.5)*.51+(deposit-.5)*.29+(dust-.46)*1.14,.42,1.66);
+	// Dark iron-rich fines pool in the maria. Fresh glass and fragments
+	// are paler and slightly warmer on broken rims and excavated rays.
+	float excavated = smoothstep(.37,.79,minerals*.68+dust*.32+(deposit-.5)*.14);
+	vec3 ore = mix(vec3(.865,.94,1.09),vec3(1.047,1.,.945),excavated);
+	albedo *= ore*clamp(.907+(mottling-.5)*.61+(deposit-.5)*.39+(dust-.46)*1.24,.39,1.68);
 	if (scar>.001 && metres<6200.) {
 		vec3 rock_n;
 		float bright = basalt(planet_pos/vec3(66.,92.,74.) + up*mottling*.24,w,rock_n);
@@ -258,14 +272,20 @@ void fragment() {
 	}
 	n = normalize(n+gradient-dot(gradient,n)*n);
 	float dark = 1.-smoothstep(-.19,.18,dot(n,sun_direction));
-	float backscatter = pow(max(dot(-normalize(ray),sun_direction),0.),7.);
+	// Powder brightens close to opposition as grains hide each other's
+	// shadows. Keep this directional lobe off unlit crater walls.
+	float phase = max(dot(-normalize(ray),sun_direction),0.);
+	float phase2 = phase*phase;
+	float backscatter = phase2*phase2*phase2;
+	float opposition = smoothstep(.974,1.,phase);
+	float filling = (1.-dark)*(.106*backscatter+.237*opposition)*(1.-scar*.49);
 	// A sun-facing wall behind the limb can only receive the cool fill.
 	// Keep the last strip of sunlight on elevated summits a little longer.
 	float skyline = sqrt(max(0.,2.*(length(planet_pos)-planet_radius)/planet_radius));
 	float daylight = smoothstep(-.102,.031,sun+.31*skyline);
 	float night_fill = mix(.41,.036,smoothstep(.02,.36,dot(n,sun_direction)));
 	float nightside = mix(night_fill,1.,daylight);
-	ALBEDO = albedo * shade * nightside * (1.025 + .14*backscatter + .41*dark);
+	ALBEDO = albedo * shade * nightside * (.996 + filling + .38*dark);
 	NORMAL = normalize(mat3(VIEW_MATRIX)*n);
 	AO = clamp(ambient*cavity,.34,1.);
 	AO_LIGHT_AFFECT = .59;

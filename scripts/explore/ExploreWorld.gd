@@ -35,6 +35,7 @@ var initialized := false
 var camera_mode := 0
 var time_of_day := 0.045
 var hud: ExpeditionHUD
+var patrol: Node
 var pause_panel: Control
 var _scroll: ScrollContainer
 var elapsed := 0.0
@@ -114,6 +115,10 @@ func _ready() -> void:
 	ship.add_child(effects)
 	soundscape = ExploreAudio.new()
 	add_child(soundscape)
+	patrol = preload("res://scripts/patrol/FlightPatrol.gd").new()
+	patrol.name = "Patrol"
+	add_child(patrol)
+	patrol.setup(self)
 	_build_hud()
 	for arg in OS.get_cmdline_user_args():
 		if arg.begins_with("--quitafter="): _quit_after = float(arg.get_slice("=",1))
@@ -180,12 +185,14 @@ func _physics_process(dt: float) -> void:
 	var previous := ship.global_position
 	port.steer(ship)
 	ship.camera_control = survey_camera.active()
+	patrol.steer(dt)
 	var initial_velocity := ship.velocity
 	ship.simulate(dt,planet,sampler,relative,survey_direction,weather.wind)
 	_seat_response(ship.velocity-initial_velocity,dt)
 	if port.contact(ship,previous):
 		notify("Meridian   /   Pad 14 secured   ·   "+Game.action_hint("exp_leave")+" to leave seat")
 	elif airborne and ship.landed and not ship.berthed: mission.register_landing()
+	var shift := Vector3.ZERO
 	if astronaut != null:
 		var radial := astronaut.global_position - active_body.position
 		var up := radial.normalized()
@@ -206,9 +213,10 @@ func _physics_process(dt: float) -> void:
 			var local := ship.to_local(astronaut.global_position)
 			if local.z<5.73 and local.z>4.5 and absf(local.x)<.904 and local.y>-1.125 and local.y<-.34:
 				_come_aboard()
-		frame.rebase(ship if astronaut.inside else astronaut, roots)
+		shift = frame.rebase(ship if astronaut.inside else astronaut, roots)
 	else:
-		frame.rebase(ship, roots)
+		shift = frame.rebase(ship, roots)
+	patrol.tick(dt,shift)
 
 func _read_instruments() -> void:
 	var relative := ship.position - active_body.position
@@ -372,6 +380,10 @@ func _unhandled_input(event: InputEvent) -> void:
 	# on an axis crossing the configured dead zone.
 	var pad := event is InputEventJoypadButton or event is InputEventJoypadMotion
 	var foot := astronaut!=null
+	if _pressed(event,"toggle_enemies"):
+		Game.set_enemies(not Game.settings.enemies)
+		get_viewport().set_input_as_handled()
+		return
 	if _pressed(event,"exp_instruments"):
 		hud.instruments_off = not hud.instruments_off
 		return
@@ -387,7 +399,10 @@ func _unhandled_input(event: InputEvent) -> void:
 		survey_camera.toggle(self,follow)
 		return
 	if survey_camera.input(event,self): return
-	if not foot and (event.is_action("look_around") or (event is InputEventMouseButton and event.button_index==MOUSE_BUTTON_RIGHT)):
+	if not foot and patrol.action(event,pad):
+		get_viewport().set_input_as_handled()
+		return
+	if not foot and event.is_action("look_around"):
 		_freelook = event.is_pressed()
 		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED if _freelook else Input.MOUSE_MODE_VISIBLE
 		director.skip()
@@ -528,6 +543,9 @@ func _guide_keys(actions: Array) -> String:
 	for action in actions: keys.append(Game.action_hint(action))
 	return "   /   ".join(keys)
 
+func open_pause_menu() -> void:
+	if initialized and not Game._hermetic and not get_tree().paused: _toggle_pause()
+
 func _toggle_pause(database := false, gallery := false) -> void:
 	hud.queue_redraw()
 	if pause_panel != null:
@@ -551,11 +569,20 @@ func _toggle_pause(database := false, gallery := false) -> void:
 	var column := VBoxContainer.new()
 	column.add_theme_constant_override("separation",19)
 	pause_panel.add_child(column)
-	column.add_child(Styles.label(planet.display_name+"   /   VANGUARD SURVEY CORPS",21,Styles.CYAN,true))
+	var head := HBoxContainer.new()
+	column.add_child(head)
+	var sector := Styles.label(planet.display_name+"   /   FLIGHT CONTROL",21,Styles.CYAN,true)
+	sector.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	sector.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	head.add_child(sector)
+	if not database and not gallery:
+		head.add_child(preload("res://scripts/ui/EnemySwitch.gd").new())
 	column.add_child(Styles.label("Photographs" if gallery else ("Field journal" if database else "Flight guide"),40))
+	if not database and not gallery:
+		_orders(column)
 	var content := ScrollContainer.new()
 	_scroll = content
-	content.custom_minimum_size = Vector2(851,450)
+	content.custom_minimum_size = Vector2(900,450)
 	content.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	column.add_child(content)
 	var guide := VBoxContainer.new()
@@ -575,6 +602,9 @@ func _toggle_pause(database := false, gallery := false) -> void:
 	else:
 		var pad := Game.pad_active
 		var rows := [
+			["RB  /  RB + LB" if pad else _guide_keys(["fire_primary","fire_secondary"]), "In combat, fire guns    /    Launch a locked missile"],
+			["RB + X    /    RB + ↑" if pad else _guide_keys(["cycle_target","pursuit","cycle_primary"]), "Cycle target    /    Change group" if pad else "Cycle target    /    Hold to pursue    /    Change group"],
+			["Enemies switch" if pad else Game.action_hint("toggle_enemies"), "Toggle enemies at any point in free flight"],
 			[_guide_keys(["exp_landing","exp_brake"]), "Guided landing or launch    /    Cancel and brake"],
 			[_guide_keys(["exp_route","exp_transfer"]), "Select destination    /    Transfer from orbit"],
 			[_guide_keys(["exp_dock","exp_scan"]), "Dock or depart Meridian    /    Link at terminal"],
@@ -585,7 +615,7 @@ func _toggle_pause(database := false, gallery := false) -> void:
 			[_guide_keys(["exp_leave","exp_use"]), "Leave seat    /    Pilot, open airlock or board"],
 			["LS    /    RS" if pad else "W A S D   /   Mouse", "Walk    /    Look around on foot"],
 			["RT    /    LT" if pad else _guide_keys(["move_up","move_down"]), "Jump or climb    /    Crouch or dive"],
-			[Game.action_hint("camera_cycle")+("" if pad else "    /    Right mouse"), "Change camera" if pad else "Change camera    /    Look around in flight"],
+			[Game.action_hint("camera_cycle")+("" if pad else "    /    "+Game.action_hint("look_around")), "Change camera" if pad else "Change camera    /    Look around in flight"],
 			[_guide_keys(["exp_scan","exp_capture","exp_journal"]), "Scan    /    Take photograph    /    Field journal"],
 			[Game.action_hint("exp_light") if pad else _guide_keys(["exp_light","exp_weather","exp_instruments"]), "Flashlight" if pad else "Flashlight    /    Weather    /    Hide instruments"],
 			[_guide_keys(["exp_lens","exp_follow"]), "Orbit camera    /    Follow gliders, rays or fish"],
@@ -593,6 +623,9 @@ func _toggle_pause(database := false, gallery := false) -> void:
 			[Game.action_hint("exp_scan"), "In Linnet Cove, dive to Echo-7 and scan within 7 m"],
 			["RS    /    RT LT" if pad else "Drag   /   Wheel", "Frame the subject    /    Zoom the camera"],
 			[("LS" if pad else "[   ]")+"    /    "+Game.action_hint("exp_focus"), "Camera distance    /    Background blur"]]
+		rows.insert(2,["RB + B" if pad else Game.action_hint("exp_flares"),"Deploy flares against incoming missiles"])
+		if pad:
+			rows.insert(2,["Hold RB","Track while firing with aim assist" if Game.settings.aim_assist else "Fire with manual aim"])
 		for row in rows:
 			var line := HBoxContainer.new()
 			var keys := Styles.label(row[0],22,Styles.CYAN)
@@ -627,6 +660,50 @@ func _toggle_pause(database := false, gallery := false) -> void:
 	for button in bar.get_children(): button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	pause_panel.set_anchors_and_offsets_preset(Control.PRESET_CENTER,Control.PRESET_MODE_MINSIZE)
 	resume.grab_focus()
+
+func _orders(column: VBoxContainer) -> void:
+	var line := HBoxContainer.new()
+	line.add_theme_constant_override("separation",14)
+	column.add_child(line)
+	var options := OptionButton.new()
+	options.name = "Order"
+	options.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	options.add_theme_font_override("font",Styles.body_font())
+	options.add_theme_font_size_override("font_size",23)
+	options.get_popup().add_theme_font_size_override("font_size",21)
+	options.get_popup().add_theme_font_override("font",Styles.body_font())
+	options.add_theme_stylebox_override("normal",Styles.panel(Color("122734")))
+	for id in MissionDefs.ORDER:
+		var record := MissionDefs.get_mission(id)
+		options.add_item(record.title+"   /   "+record.mode)
+	options.select(1)
+	line.add_child(options)
+	var launch := Styles.button("DEPLOY",20,Styles.ORANGE)
+	launch.name = "Deploy"
+	line.add_child(launch)
+	var status := Styles.label("",20,Styles.DIM)
+	column.add_child(status)
+	var possible := ship.piloted and not navigator.active and port.leg==MeridianPort.Leg.IDLE
+	var update := func(active: bool):
+		launch.disabled = not (possible and active)
+		options.disabled = launch.disabled
+		status.text = "Your ship returns to orbit after deployment.    /    %d kills    ·    %d credits"%[patrol.kills,patrol.earned]
+		if not active: status.text = "Peaceful flight. Enable enemies to accept combat orders."
+		elif not possible: status.text = "Return to the pilot seat and finish docking or transfer to deploy."
+	update.call(Game.settings.enemies)
+	var rules := column.find_child("Enemies",true,false) as Button
+	rules.toggled.connect(update)
+	launch.pressed.connect(func():
+		if not possible or not Game.settings.enemies or SceneFlow._busy: return
+		var plan := Game.explore_options.duplicate(true)
+		plan.ship = ship.ship_id
+		plan.destination = bodies.find(active_body)
+		plan.weather = weather.state
+		plan.time_of_day = time_of_day
+		plan.patrol = {"kills":patrol.kills,"earned":patrol.earned,"battles":patrol.battles}
+		prepare_departure()
+		soundscape.shutdown_audio()
+		Game.dispatch(MissionDefs.ORDER[options.selected],plan))
 
 func prepare_departure() -> void:
 	initialized = false

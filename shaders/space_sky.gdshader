@@ -51,7 +51,7 @@ float star_layer(vec3 d, float scale, float thresh, out float tint) {
 	if (h > thresh) {
 		vec3 c = fract(sp) - 0.5;
 		float r = length(c);
-		float m = smoothstep(0.32, 0.0, r);
+		float m = 1.-smoothstep(0.,.32,r);
 		return m * m * (h - thresh) / (1.0 - thresh);
 	}
 	return 0.0;
@@ -79,16 +79,19 @@ void sky() {
 	// --- the sun: white-hot disc, tight corona, wide warm glare, faint rays
 	vec3 sdn = normalize(sun_dir);
 	float ang = acos(clamp(dot(d, sdn), -1.0, 1.0));
-	float disc = smoothstep(0.013, 0.0105, ang);
-	float corona = exp(-ang * 34.0);
-	float glare = exp(-ang * 6.5) * 0.5;
+	// Match the disc and corona on the panorama during the initial bake.
+	float disc = 1.-smoothstep(.0042,.0062,ang);
+	float limb = smoothstep(.0012,.0062,ang);
+	float corona = exp(-ang*90.);
+	float glare = exp(-ang*13.)*.4;
+	float halo = exp(-ang*2.2)*.05;
 	// subtle 6-spoke diffraction rays around the sun
 	vec3 ref_up = abs(sdn.y) < 0.95 ? vec3(0.0, 1.0, 0.0) : vec3(1.0, 0.0, 0.0);
 	vec3 tx = normalize(cross(ref_up, sdn));
 	vec3 ty = cross(sdn, tx);
-	float phi = atan(dot(d, ty), dot(d, tx));
-	float rays = pow(abs(cos(phi * 3.0)), 14.0) * exp(-ang * 11.0) * 0.5;
-	vec3 sun_col = mix(sun_tint, vec3(1.0), 0.65) * disc * 22.0
-		+ sun_tint * (corona * 2.4 + glare * 0.5 + rays);
+	float phi = atan(dot(d,ty),dot(d,tx)+.000001);
+	float rays = pow(abs(cos(phi*3.)),16.)*exp(-ang*42.)*.55;
+	vec3 sun_col = mix(sun_tint,vec3(1.),.75)*disc*(57.-limb*12.)
+		+ sun_tint*(corona*3.+glare*.5+rays+halo);
 	COLOR = neb + stars + sun_col + vec3(0.004, 0.005, 0.010);
 }

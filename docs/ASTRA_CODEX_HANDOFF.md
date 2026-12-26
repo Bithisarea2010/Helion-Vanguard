@@ -129,3 +129,13 @@ airless approaches, interplanetary transfers, diving, docking, atmospheric weath
 a live combat scope, mission events and a flight recorder. The game and the package
 both report version 2.0.0. See the [production record](V2_PRODUCTION.md) for the
 separate headless, rendered and packaged tests and their limits.
+
+### Unified flight 2.0.1
+
+Three isolated implementation branches delivered the fleet and cockpit finishes,
+planetary light and terrain, atmospheric patrols, operations scenery and escort AI.
+Integration added the shared enemy preference, live weapons, blockade encounters,
+deployment and recall, controls, HUD and migration checks. Review caught a
+material lifetime defect on cockpit teardown, missing input focus on recall,
+a stale trail after origin shifts and final debris that stopped too early.
+The updated [production record](V2_PRODUCTION.md) lists the reruns and limits.

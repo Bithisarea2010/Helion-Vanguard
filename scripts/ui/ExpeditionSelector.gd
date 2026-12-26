@@ -2,6 +2,9 @@ class_name ExpeditionSelector
 extends VBoxContainer
 ## Build an actual journey request. All options have a simulation effect.
 signal preview(id: String)
+signal orders_selected
+var orders: Button
+var switch: Button
 const ENTRIES := [
 	["Elysian","Temperate fjords","Find the lost relay among the conifers."],
 	["Vesper","Iron desert","Explore the salt flats below the iron mesas."],
@@ -27,9 +30,21 @@ var _idle := Color("29495b")
 func _ready() -> void:
 	_journal = ExplorationJournal.new(not Game._hermetic)
 	size_flags_vertical = Control.SIZE_EXPAND_FILL
-	add_theme_constant_override("separation",19)
-	title = Styles.label("Planetfall",44,Color.WHITE)
-	add_child(title)
+	add_theme_constant_override("separation",12)
+	var heading := HBoxContainer.new()
+	heading.add_theme_constant_override("separation",16)
+	add_child(heading)
+	title = Styles.label("Flight plan",41,Color.WHITE)
+	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	heading.add_child(title)
+	switch = preload("res://scripts/ui/EnemySwitch.gd").new()
+	heading.add_child(switch)
+	orders = Styles.button("Operations",21,Color("ffbf76"))
+	orders.name = "Operations"
+	orders.pressed.connect(func(): orders_selected.emit())
+	heading.add_child(orders)
+	Game.enemies_changed.connect(_rules)
+	_rules(Game.settings.enemies)
 	var strip := HBoxContainer.new()
 	strip.add_theme_constant_override("separation",12)
 	add_child(strip)
@@ -87,7 +102,7 @@ func _ready() -> void:
 	options.ship = Game.save.selected_ship
 	var fleet := []
 	for id in ids:
-		fleet.append(ShipDB.SHIPS[id].label+"    /    Survey")
+		fleet.append(ShipDB.SHIPS[id].label+"    /    "+ShipDB.SHIPS[id].role)
 	ship_choice = _picker(grid,"Spacecraft",fleet,ids.find(options.ship))
 	ship_choice.item_selected.connect(func(i: int):
 		options.ship = ids[i]
@@ -105,7 +120,7 @@ func _ready() -> void:
 	var spacer := Control.new()
 	spacer.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	add_child(spacer)
-	var hint := Styles.label("N   Guided descent or launch      C   Change view      F1   Flight guide",21,Color("adc4d4"))
+	var hint := Styles.label("Fly freely, take a combat assignment or follow the survey to the surface.",21,Color("adc4d4"))
 	hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	add_child(hint)
 	var row := HBoxContainer.new()
@@ -165,6 +180,23 @@ func _description() -> void:
 	else:
 		status.text = ENTRIES[current][2]
 		if _journal.data.missions.has(ExploreWorld.WORLDS[current].id+"_survey"): status.text = "Survey complete   /   Return for free flight and photography."
+
+func _rules(active: bool) -> void:
+	orders.disabled = not active
+	orders.tooltip_text = "Choose one of ten combat operations" if active else "Enable enemies for combat operations"
+	orders.modulate = Color.WHITE if active else Color(.6,.68,.77,.76)
+
+func restore(plan: Dictionary) -> void:
+	if plan.is_empty(): return
+	options.merge(plan,true)
+	ship_choice.select(ShipDB.SHIPS.keys().find(options.ship))
+	cinematics.select(options.cinematics)
+	light.select(MOMENTS.find(options.time_of_day))
+	weather.select(options.weather)
+	study.select(1 if options.get("cove",false) else 0)
+	choose(options.destination)
+	choices[options.destination].grab_focus.call_deferred()
+	preview.emit(options.ship)
 
 func _fly(auto: bool) -> void:
 	if SceneFlow._busy: return

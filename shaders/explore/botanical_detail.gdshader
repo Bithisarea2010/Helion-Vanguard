@@ -12,7 +12,7 @@ uniform vec3 planet_center = vec3(.0);
 uniform vec3 sun_direction = vec3(-.55,.32,-.77);
 
 varying flat vec3 up_view;
-varying flat vec3 leaf_light;
+varying flat vec2 leaf_light;
 varying flat float kind;
 varying vec3 surface_normal;
 
@@ -22,8 +22,7 @@ void vertex() {
 	vec3 up = normalize(root);
 	up_view = mat3(VIEW_MATRIX)*up;
 	float sunlight = smoothstep(-.15,.27,dot(up,sun_direction));
-	float facing = max(.0,dot(normalize(MODELVIEW_MATRIX[3].xyz),mat3(VIEW_MATRIX)*sun_direction));
-	leaf_light = vec3(sunlight,facing,float(INSTANCE_CUSTOM.a>1.5));
+	leaf_light = vec2(sunlight,float(INSTANCE_CUSTOM.a>1.5));
 	vec3 tint = INSTANCE_CUSTOM.rgb;
 	float variant = fract(dot(tint,vec3(3.263,7.23,1.441)));
 	bool timber = abs(kind-1.)<.25 || abs(kind-11.)<.25 || abs(kind-15.)<.25;
@@ -68,14 +67,17 @@ void fragment() {
 		float phase = petal ? UV.x*7.+.38*sin(2.4*UV.y) : tilt*7.9;
 		float ridge = abs(fract(phase)-.5);
 		float fan = (1.-smoothstep(.004,.054,ridge))*(1.-x*x);
+		fan *= 1.-smoothstep(.09,.42,fwidth(phase));
 		float cells = abs(fract(tilt*24.+(x-.5)*8.+cell*.34)-.5);
 		float network = 1.-smoothstep(.013,.083,cells);
+		network *= 1.-smoothstep(.02,.12,fwidth(tilt));
 		float veins = (midrib*.42+fan*.32+network*.131)*detail;
 		float margin = smoothstep(.83,1.,x)*detail;
 		c *= (.781+.24*cell+.201*grain)*(1.+veins+.18*margin);
 		c *= petal ? vec3(1.,.989,.938) : mix(vec3(.871,1.,1.04),vec3(1.33,1.07,.72),UV.y*.56);
 		n = normalize(n+up_view*((grain-.32)*.27+veins*.21));
-		wax = petal ? .15 : .43+.17*grain;
+		float film = smoothstep(.53,.71,cell*.59+grain*.41)*detail;
+		wax = (petal ? .15 : .41+.17*grain)+film*(.097+.19*wetness);
 		glow = veins*.11+margin*.08;
 	} else if (abs(kind-14.)<.25 || abs(kind-6.)<.25) {
 		float stripe = texture(foliage_noise,vec2(UV.x*.21,UV.y*.036)).r;
@@ -89,7 +91,7 @@ void fragment() {
 		vec2 uv = UV*vec2(1.,.36);
 		float grain = texture(foliage_noise,uv*vec2(4.,3.2)).r;
 		vec3 bark = texture(bark_relief,uv,-.74).rgb;
-		float grain_height = mix(bark.r,bark.g,leaf_light.z);
+		float grain_height = mix(bark.r,bark.g,leaf_light.y);
 		float ridge = smoothstep(.16,.79,grain_height);
 		c *= (.66+1.23*ridge)*(.91+.386*grain);
 		float lichen = smoothstep(.49,.69,bark.b);
@@ -121,9 +123,10 @@ void fragment() {
 	ALBEDO = mix(c,vec3(luma),.159);
 	NORMAL = n;
 	float diffuse = clamp(dot(n,up_view)*.41+.6,.27,1.);
-	float scatter = mix(.052,.073+.105*diffuse+.083*pow(leaf_light.y,5.),leaf);
+	float through = max(0.,dot(-VIEW,mat3(VIEW_MATRIX)*sun_direction));
+	float scatter = mix(.052,.073+.105*diffuse+.083*pow(through,5.),leaf);
 	EMISSION = c*(.012+leaf_light.x*(scatter+glow));
-	BACKLIGHT = vec3(.31,.294,.206)*leaf;
+	BACKLIGHT = vec3(.31,.294,.206)*leaf*(1.+wax*.16);
 	ROUGHNESS = clamp(.919-.414*wax-.257*wetness,.272,.98);
 	SPECULAR = .093+.159*wax+.181*wetness;
 }

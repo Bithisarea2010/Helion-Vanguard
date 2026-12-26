@@ -2,7 +2,7 @@
 
 ## Fly a survey
 
-Open **Explore planets** and choose a destination and spacecraft. **Begin descent** lands under guidance. **Enter orbit** starts in free flight. **Local time** sets the light. The **Camera** menu controls introductions independently of the Cinema graphics preset.
+Open **Fly** and choose a destination and spacecraft. For an uninterrupted survey, set **Enemies** to **Off**. Press **Y** during flight to change the setting. **Begin descent** lands under guidance. **Enter orbit** starts in free flight. **Local time** sets the light. The **Camera** menu controls introductions independently of the Cinema graphics preset.
 
 | World | Radius | Surface gravity | Atmosphere height | Arrival altitude | Survey site |
 | --- | ---: | ---: | ---: | ---: | --- |

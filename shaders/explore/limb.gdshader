@@ -27,24 +27,39 @@ void fragment() {
 	float absorption = 0.;
 	float scatter = 0.;
 	float twilight = 0.;
+	float aerosols = 0.;
+	float curvature = sqrt(2.*top/radius);
 	for(int i=0;i<8;i++){
-		float h = max(0.,(length(p)-radius)/top);
-		float den = exp2(-h*9.5)*delta/top;
-		float a = dot(normalize(p),sun_direction);
-		float sunlit = smoothstep(-.18,.25,a+sqrt(h)*.125);
+		float distance_to_center = length(p);
+		float h = max(0.,(distance_to_center-radius)/top);
+		float air = exp2(-h*9.5);
+		float den = air*delta/top;
+		// At altitude the sun still reaches the stratosphere when the
+		// ground is in shadow. Warm transmission follows that curved edge.
+		float elevation = dot(p,sun_direction)/distance_to_center;
+		float grazing = elevation+sqrt(h)*curvature*.69;
+		float sunlit = smoothstep(-.137,.184,grazing);
 		absorption += den;
-		scatter += den * sunlit;
-		twilight += den * exp2(-abs(a+.035)*14.);
+		scatter += den*sunlit;
+		aerosols += den*air;
+		twilight += den*exp2(-abs(grazing-.041)*21.);
 		p += ray * delta;
 	}
 	float forward = max(0.,dot(ray,sun_direction));
-	float glow = 1.-exp(-scatter*2.5);
-	float opacity = 1.-exp(-absorption*1.68);
-	vec3 middle = mix(vec3(.048,.205,.57),vec3(.87,.244,.082),arid);
-	vec3 col = mix(middle,mix(vec3(.43,.75,1.),vec3(1.,.62,.31),arid),glow);
-	col *= .04 + 1.08*scatter/max(.0001,absorption);
-	col += vec3(1.0,.263,.052)*twilight/max(.0001,absorption)*(.65+2.8*pow(forward,7.));
-	col += vec3(1.,.80,.55)*pow(forward,68.)*.84;
+	float glow = 1.-exp(-scatter*2.18);
+	float weight = 1./max(.0001,absorption);
+	float low_air = smoothstep(.053,.62,aerosols*weight);
+	float opacity = 1.-exp(-absorption*(1.19+.57*glow));
+	// Short-scale aerosols bleach the lower edge. At greater tangent
+	// altitudes the thinner molecular atmosphere stays deeply coloured.
+	vec3 high = mix(vec3(.016,.099,.60),vec3(.83,.145,.041),arid);
+	vec3 pearl = mix(vec3(.369,.727,1.04),vec3(1.,.61,.303),arid);
+	vec3 col = mix(high,pearl,glow*(.43+.57*low_air));
+	col *= .029 + 1.04*scatter*weight;
+	float copper = twilight*weight;
+	col *= 1.-copper*.49;
+	col += vec3(1.0,.273,.058)*copper*(.61+2.67*pow(forward,7.));
+	col += vec3(1.,.80,.55)*pow(forward,68.)*(.29+.55*low_air);
 	float fade = smoothstep(980.,5400.,r-radius);
 	ALBEDO = col;
 	ALPHA = clamp(opacity*fade*.91,0.,.94)*(1.-foreground);

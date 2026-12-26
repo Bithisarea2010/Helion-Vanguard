@@ -118,6 +118,13 @@ func _test_settings_validation() -> void:
 	_check(_near(Game.settings.vol_master, 0.0), "master volume clamps low")
 	_check(_near(Game.settings.vol_music, 1.0), "music volume clamps high")
 	_check(Game.settings.music_enabled, "music toggle defaults on when absent")
+	_check(Game.settings.enemies, "older profiles default to armed flight")
+	Game.settings.enemies = false
+	Game._normalize_settings()
+	_check(not Game.settings.enemies, "peaceful preference survives normalization")
+	Game.settings.enemies = "corrupt"
+	Game._normalize_settings()
+	_check(Game.settings.enemies, "invalid enemies setting returns to default")
 	_check(not Game.settings.bindings.has("not_an_action"), "unknown input action removed")
 	_check(Game.settings.bindings.fire_primary.size() == 2, "malformed bindings removed")
 	_check(_near(Game.settings.bindings.fire_primary[1].v, -1.0), "axis direction normalized")

@@ -11,6 +11,9 @@ project owner:
 5. Version **2.0.0, Planetfall** used Codex and GPT-6.3 Astra agents for
    procedural Blender modeling, world simulation, flight systems, combat,
    shaders and verification in Godot 4.7.2.
+6. Version **2.0.1** used Codex with three parallel implementation agents
+   for unified flight, patrols, cockpit instruments, fleet AI, materials,
+   planetary rendering and release verification.
 
 These tools assisted with implementation, debugging, visual and audio asset
 generation, documentation, testing, and release preparation. Creative

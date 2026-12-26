@@ -27,6 +27,26 @@ const STRUT_HEIGHT := 3.40
 const SAFE_VERTICAL := 7.0
 const SAFE_LATERAL := 6.0
 const ORBIT_SPEED := 1550.0
+# Keep the normal WeaponSystem's shooter contract so ballistic inheritance,
+# energy costs, ammunition, beams and weapon groups are shared across flights.
+var team := Combatant.TEAM_FRIEND
+var armament: Node
+var helm := Vector2.ZERO
+var pursuit := Vector3.ZERO
+
+func incoming_missile(_missile: Node) -> void:
+	if is_instance_valid(armament) and armament.engaging and armament.warning<.15:
+		armament.warning = 2.6
+		AudioMgr.play_ui("alarm_missile",-9.)
+
+func take_hit(damage: float, point: Vector3, _dir: Vector3, _pen := .2, _sh := 1., _hu := 1.,
+		attacker: Node = null, _normal := Vector3.ZERO) -> void:
+	if is_instance_valid(armament) and armament.engaging and is_instance_valid(attacker) and attacker!=self:
+		armament.incoming.emit(damage*.18,point)
+
+func consume_fire_cost(power: float, thermal: float) -> bool:
+	return is_instance_valid(armament) and armament.consume(power,thermal)
+
 var model: Node3D
 var pilot_pod: Node3D
 var hull_bounds := AABB()
@@ -163,7 +183,17 @@ func _steer(dt: float, up: Vector3, clearance: float, altitude: float) -> void:
 		yaw_target = clampf(Input.get_axis("strafe_left","strafe_right") + Input.get_axis("yaw_left","yaw_right"), -1, 1)
 		pitch_target = Input.get_axis("pitch_down", "pitch_up")
 		pitch_target += float(Input.is_physical_key_pressed(KEY_UP)) - float(Input.is_physical_key_pressed(KEY_DOWN))
+		yaw_target = clampf(yaw_target + helm.x,-1.,1.)
+		pitch_target += helm.y
 		if Game.settings.invert_y: pitch_target *= -1.0
+		if not pursuit.is_zero_approx():
+			# Steer towards the lead point at the hull's rated turn speed.
+			# Heading and pitch are local to the moving planetary tangent.
+			var bearing := PlanetDefinition.tangent_frame(up).inverse()*pursuit
+			var azimuth := atan2(-bearing.x,-bearing.z)
+			var elevation := asin(clampf(bearing.y,-1.,1.))
+			yaw_target = clampf(-angle_difference(heading,azimuth)*4.0,-1.,1.)
+			pitch_target = clampf((elevation-pitch)*4.0,-1.,1.)
 		roll_target = Input.get_axis("roll_left","roll_right")
 	var weight := 1.0 - exp(-dt * (14.0 - 8.0 * float(Game.settings.control_smoothing)))
 	input_yaw = lerpf(input_yaw, yaw_target, weight)
@@ -298,8 +328,10 @@ func simulate(dt: float, planet: PlanetDefinition, sampler: PlanetSampler,
 		var n := collision.get_normal()
 		var structure := collision.get_collider() as CollisionObject3D
 		var orbital := structure!=null and (structure.collision_layer & MeridianPort.COLLISION)!=0
+		var vessel := structure is CapitalShip or structure is Subsystem
 		if orbital: arrest()
-		_impact(maxf(0.0, -velocity.dot(n)), "Station contact" if orbital else "Terrain contact")
+		var surface := "Station contact" if orbital else "Vessel contact" if vessel else "Terrain contact"
+		_impact(maxf(0.0, -velocity.dot(n)), surface)
 		velocity = velocity.bounce(n) * 0.28
 	# Test after movement, against the same analytic field used for rendering.
 	# This is also the fallback while a collision patch is still being streamed.

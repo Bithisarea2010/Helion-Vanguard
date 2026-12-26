@@ -475,24 +475,25 @@ func grass(detailed: bool) -> ArrayMesh:
 		if i%11==0: tone=Color(.383,.276,.077)
 		var k := points.size()
 		if not detailed:
-			_vertex(base-lateral*1.55,n,tone*.31,0.,Vector2.ZERO,BLADE)
-			_vertex(base+lateral*1.55,n,tone*.33,0.,Vector2.ZERO,BLADE)
-			_vertex(tip,UP+n,tone*1.237,.36,Vector2.ZERO,BLADE)
+			_vertex(base-lateral*1.55,n,tone*.31,0.,Vector2(2,0),LEAF)
+			_vertex(base+lateral*1.55,n,tone*.33,0.,Vector2(3,0),LEAF)
+			_vertex(tip,UP+n,tone*1.237,.36,Vector2(2.5,1.),LEAF)
 			_triangle(k,k+1,k+2)
 			continue
 		var twist := rng.randf_range(-1.,1.)
 		for j in 3:
 			var t := j*.35
 			var p := base+UP*extent*(1.45*t-.45*t*t)+bend*t*t
-			var cross := lateral.rotated(UP,t*twist)*(1.-t*.69)
+			var cross := lateral.rotated(UP,t*twist)*(1.-t*.46-t*t*.52)
 			var normal := n.rotated(UP,t*twist*.344)+UP*t*.352
 			for side_sign: int in [-1,1]:
 				var c := tone*(.26+1.14*t+side_sign*.079)
-				_vertex(p+cross*side_sign,normal,c,.337*t*t,Vector2.ZERO,BLADE)
+				var ridge := normal+cross.normalized()*.24*side_sign
+				_vertex(p+cross*side_sign,ridge,c,.337*t*t,Vector2(2.5+side_sign*.5,t),LEAF)
 			if j:
 				var q := points.size()-1
 				_quad(q-3,q-2,q-1,q)
-		_vertex(tip,UP+n,tone*1.26,.347,Vector2.ZERO,BLADE)
+		_vertex(tip,UP+n,tone*1.26,.347,Vector2(2.5,1.),LEAF)
 		_triangle(k+4,k+5,k+6)
 	return _finish()
 

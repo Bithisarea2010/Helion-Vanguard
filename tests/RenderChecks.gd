@@ -5,6 +5,7 @@ var drawn_at := 0
 
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
+	add_to_group("scripted_view")
 	if DisplayServer.get_name()=="headless":
 		set_process(false)
 		return

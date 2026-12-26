@@ -2,6 +2,7 @@ class_name ExpeditionHUD
 extends Control
 ## Ship and pressure-suit symbology. The body and flight information change
 ## with the pilot's task. Nothing from this layer enters a field photograph.
+const COMBAT := preload("res://scripts/patrol/CombatDisplay.gd")
 const ICE := Color("94e6fd")
 const PAPER := Color("effaff")
 const TINT := Color("b0c9db")
@@ -28,6 +29,8 @@ func _text(at: Vector2, value: String, height := 23, color := PAPER, letterhead 
 	draw_string(font,at,value,alignment,width,height,color)
 
 const HINTS := {
+	"Alt":"look_around","LMB":"fire_primary","RMB":"fire_secondary",
+	"Z":"pursuit","Y":"toggle_enemies","Swap":"cycle_primary","Target":"cycle_target",
 	"F":"exp_use", "R":"exp_scan", "P":"exp_capture", "T":"exp_follow",
 	"U":"exp_focus", "F2":"exp_instruments", "Tab":"exp_journal", "Esc":"pause",
 	"C":"camera_cycle", "N":"exp_landing", "H":"exp_leave", "X":"exp_brake",
@@ -37,7 +40,7 @@ const PAD_HINTS := {"WASD":"LS","Mouse":"RS","Drag":"RS","Wheel":"RT / LT","[ ]"
 
 func _key(at: Vector2, key: String, hint: String, accent := PAPER) -> float:
 	if Game.pad_active:
-		if key in ["RMB","F2"]: return at.x
+		if key in ["Alt","F2","Y","Z","Swap","Target"]: return at.x
 		key = PAD_HINTS.get(key,key)
 	elif key=="WASD":
 		key = Game.action_hint("thrust_forward")+Game.action_hint("strafe_left")+Game.action_hint("thrust_back")+Game.action_hint("strafe_right")
@@ -76,7 +79,7 @@ func _draw() -> void:
 		return
 	var cinematic := world.director.strength > .68
 	_fade(0.,172.,.78 if not cinematic else .43)
-	_fade(_height,-211. if not _seated else -74.,.86 if not cinematic else .54)
+	_fade(_height,-295. if not _seated else -74.,.95 if not cinematic else .54)
 	if cinematic:
 		var reveal := world.director.active == "Planet reveal"
 		_text(Vector2(60,_height-102),world.planet.display_name if reveal else world.director.active.to_upper(),43,PAPER,true)
@@ -89,7 +92,9 @@ func _draw() -> void:
 	elif not _seated: _telemetry()
 	else:
 		var key := Game.action_hint("exp_brake")+"    DISENGAGE" if ship.autopilot != ExploreShip.Mode.MANUAL else Game.action_hint("exp_landing")+("    LAUNCH" if ship.landed else "    DESCEND")
-		_text(Vector2(_width*.5-235.,46.),key,21,GOLD,false,470.,HORIZONTAL_ALIGNMENT_CENTER)
+		if not world.patrol.wave_live and not world.patrol.guns.trigger and world.patrol.guns.heat<.5 and world.patrol.down_time<=0.:
+			_text(Vector2(_width*.5-235.,46.),key,21,GOLD,false,470.,HORIZONTAL_ALIGNMENT_CENTER)
+	if not _suit and world.patrol: COMBAT.render(self,world.patrol)
 	if not _seated and bool(Game.settings.flight_hints): _controls()
 	if ship.thermal_trip or ship.contact_time > 0. or world.notification_timer > 0.:
 		var notice := world.message
@@ -168,6 +173,9 @@ func _objective() -> String:
 		if world.journal.data.stations.has(world.planet.id): return "Link secured   /   Return to the ramp"
 		return "Walk around the ship and link at the terminal"
 	if world.navigator.active: return "Transferring to "+world.bodies[world.destination].definition.display_name.capitalize()
+	if world.patrol and world.patrol.wave_live and not _suit and ship.autopilot == ExploreShip.Mode.MANUAL:
+		var count: int = world.patrol.contact_count()
+		return "%s   /   %d of 3    ·    %d %s"%[world.patrol.CALLS[world.patrol.wave],world.patrol.wave+1,count,"contact" if count==1 else "contacts"]
 	if ship.autopilot == ExploreShip.Mode.ASCEND: return "Climbing to a stable orbit"
 	if ship.autopilot == ExploreShip.Mode.DESCEND: return "Approaching the survey site"
 	if _suit and world.astronaut.zero_gravity:
@@ -316,15 +324,25 @@ func _controls() -> void:
 		elif ship.autopilot != ExploreShip.Mode.MANUAL:
 			at.x = _key(at,"X","Cancel and brake",ICE)
 		else:
-			at.x = _key(at,"N","Guided descent",ICE)
-			if world.altitude >= world.planet.orbit_height()*.80:
+			if world.patrol and world.patrol.wave_live and world.camera_mode==0:
+				at.x = _key(at,"LMB","Fire",ICE)
+				if Game.pad_active: at.x = _key(at,"RB + LB","Missile")
+				else: at.x = _key(at,"RMB","Missile")
+				at.x = _key(at,"Z","Hold to track")
+				at.x = _key(at,"Target","Target")
+				at.x = _key(at,"Swap","Guns")
+				at.x = _key(at,"N","Land")
+				at.x = _key(at,"Y","Enemies")
+			elif world.altitude >= world.planet.orbit_height()*.80:
+				at.x = _key(at,"N","Guided descent",ICE)
 				at.x = _key(at,"B","Destination")
 				at.x = _key(at,"J","Transfer")
 				if world.port.available(ship): at.x = _key(at,"K","Dock")
 				at.x = _key(at,"H","Leave seat")
 			else:
+				at.x = _key(at,"N","Guided descent",ICE)
 				at.x = _key(at,"G","Gear")
 				at.x = _key(at,"X","Brake")
 		at.x = _key(at,"C","View")
-		at.x = _key(at,"RMB","Look")
+		at.x = _key(at,"Alt","Look")
 		_text(Vector2(_width-333.,at.y),Game.action_hint("pause")+"    Flight guide",22,TINT,false,272.,HORIZONTAL_ALIGNMENT_RIGHT)

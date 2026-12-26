@@ -48,12 +48,14 @@ func present(data: Dictionary) -> void:
 	_panel.add_theme_constant_override("separation",19)
 	add_child(_panel)
 	again = Styles.button("Replay sortie" if data.victory else "Fly again",21,WARM)
-	menu = Styles.button("Main menu",21,SKY)
+	menu = Styles.button("Main menu" if Game.return_plan.is_empty() else "Return to orbit",21,SKY)
 	for button in [again,menu]:
 		button.custom_minimum_size = Vector2(260,62)
 		_panel.add_child(button)
 	again.pressed.connect(func(): Game.start_mission(result.id))
-	menu.pressed.connect(func(): Game.goto_menu())
+	menu.pressed.connect(func():
+		if Game.return_plan.is_empty(): Game.goto_menu()
+		else: Game.return_to_flight())
 	resized.connect(_layout)
 	_layout()
 	(menu if data.victory else again).grab_focus.call_deferred()

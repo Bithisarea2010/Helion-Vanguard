@@ -48,10 +48,10 @@ void vertex() {
 	// avoids an expensive fog calculation on each translucent leaf fragment.
 	if (metres > 54.0) {
 		float dawn = 1.0 - smoothstep(0.03,0.57,sunlight);
-		float air = exp(-max(length(root)-planet_radius,0.0)*0.0011);
+		float air = exp(-max(length(root)-planet_radius,0.0)*0.0014);
 		float scatter = 1.0-exp(-(metres-54.0)*0.000146*air);
 		vec3 haze = mix(vec3(0.27,0.42,0.61),vec3(1.0,0.53,0.26),dawn*0.60);
-		haze += vec3(0.86,0.62,0.35)*pow(facing,8.0)*(0.35+dawn);
+		haze += vec3(.79,.589,.34)*pow(facing,12.)*(.29+.84*dawn);
 		aerial = vec4(mix(vec3(0.018,0.027,0.055),haze,day)*scatter,scatter);
 	}
 
@@ -117,6 +117,7 @@ void fragment() {
 	float root = 0.0;
 	float silk = 0.0;
 	float veins = 0.0;
+	float cuticle = 0.0;
 	float metres = length(VERTEX);
 	float distant = smoothstep(90.0,290.0,metres);
 	if (abs(kind-1.0) < 0.25) {
@@ -135,7 +136,13 @@ void fragment() {
 		float scaly = mix(.23,1.64,smoothstep(.15,.83,ridge));
 		albedo *= scaly * mix(.79,1.21,grain);
 		albedo *= 1. - smoothstep(.69,.88,knot) * silver * .31;
-		float lichen = smoothstep(.48,.71,relief.b*.83+knot*.17);
+		// A pale growing margin follows each lichen plate. Moisture
+		// catches inside the darker fissures between plates of bark.
+		float crust = relief.b*.77+knot*.17+grain*.06;
+		float lichen = smoothstep(.48,.71,crust);
+		float lip = 4.*lichen*(1.-lichen);
+		albedo *= 1.+lip*.23*(1.-distant);
+		cuticle = (1.-ridge)*wetness*.68;
 		albedo = mix(albedo,vec3(.241,.271,.131)*(.47+ridge),lichen*.577);
 		root = 1.-smoothstep(.043,.63,height+.53*(knot-.5));
 		float damp = smoothstep(.21,.56,relief.b*.51+grain*.49);
@@ -159,13 +166,22 @@ void fragment() {
 	} else if (kind > 8.5) {
 		silk = smoothstep(.336,.82,albedo.r)*.61;
 	} else if (kind > 7.5) {
-		// A folded blade has a thin translucent midrib and feathering veins.
-		float x = abs(UV.x*2.-1.);
-		float close = 1.-smoothstep(.07,.39,fwidth(UV.x));
-		veins = (1.-smoothstep(.024,.14,x))*close;
-		float vein = .5+.5*cos(57.*UV.y-9.1*x);
-		albedo *= 1.+veins*.29 + (vein-.5)*.167*close;
-		silk = smoothstep(.65,.97,UV.y)*.23;
+		// Grass has long parallel bundles on either side of the keel.
+		// The separate broad leaves have a branching herringbone pattern.
+		float grass = step(1.5,UV.x);
+		float u = (UV.x-2.*grass)*2.-1.;
+		float x = abs(u);
+		float close = 1.-smoothstep(.068,.39,fwidth(UV.x));
+		float rib = 1.-smoothstep(.021,.141,x);
+		float edge = smoothstep(.79,.99,x)*close;
+		float phase = mix(57.*UV.y-9.1*x,24.*u+UV.y*1.7,grass);
+		float fiber = cos(phase)*(1.-smoothstep(1.2,3.8,fwidth(phase)));
+		veins = rib*close;
+		albedo *= 1.+veins*.336 + fiber*.137*close;
+		albedo *= mix(vec3(1.),vec3(1.41,1.116,.74),edge*UV.y);
+		n = normalize(n+up_view*((rib-.26)*.23+fiber*.072)*close);
+		silk = smoothstep(.65,.97,UV.y)*.243+edge*.21;
+		cuticle = close*(.15+.61*veins+.19*edge);
 	} else if (kind > 6.5) {
 		vec4 spray = texture(meadow_sprays,UV,-.78);
 		float cut = mix(.463,.304,smoothstep(3.,25.,metres));
@@ -248,7 +264,11 @@ void fragment() {
 			albedo *= mix(.224,.787,smoothstep(.11,.97,crown));
 			albedo = mix(albedo,albedo.g*vec3(.66,.79,.64),.33);
 		} else {
-			n = normalize(n+up_view*((spray.r-.45)*.38+.12));
+			// Sunlit new growth at the ends of the woody sprays.
+			float tips = smoothstep(.47,.9,tip)*leaf;
+			silk = tips*.132;
+			cuticle = tips*.34;
+			n = normalize(n+up_view*((spray.r-.45)*.46+.12));
 		}
 	}
 	float wet = wetness * (1.-distant);
@@ -259,11 +279,14 @@ void fragment() {
 	// Broad backlit edges and green bounce under the canopy. Both track local
 	// daylight and lose energy after sunset.
 	float open_sky = clamp(dot(n,up_view)*.41+.6,.27,1.);
-	float transmission = pow(sky.y,5.);
+	// The sun may be behind one branch and beside the next when the
+	// eye is inside a crown. Use the actual view ray at short range.
+	float incident = max(0.,dot(-VIEW,mat3(VIEW_MATRIX)*sun_direction));
+	float transmission = pow(mix(incident,sky.y,distant),5.);
 	float scatter = mix(.041+.043*root,.045+.101*open_sky+.081*transmission,leaf);
 	vec3 fringe = silk*vec3(.89,.67,.32)*(.053+.288*transmission);
 	EMISSION = aerial.rgb + (albedo*(.013+sky.x*(scatter+.034))+fringe*sky.x)*(1.-aerial.a);
 	BACKLIGHT = vec3(.40,.37,.242)*leaf*(.71-.58*distant+.17*veins+.42*silk);
-	ROUGHNESS = clamp(.94-.15*leaf-wet*.32,.35,.98);
-	SPECULAR = .093 + wet*.21;
+	ROUGHNESS = clamp(.94-.15*leaf-wet*.32-cuticle*.26,.272,.98);
+	SPECULAR = .093 + wet*.21 + .144*cuticle;
 }
