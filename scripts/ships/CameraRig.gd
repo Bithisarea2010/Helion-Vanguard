@@ -13,16 +13,21 @@ var _orbit_ang := 0.0
 var _cine_pos := Vector3.ZERO
 var _cine_timer := 0.0
 var _photo_prev_mode := 0
-var cockpit_model: Node3D = null
+var _saved_pose := Transform3D.IDENTITY
+var _saved_fov := 72.
+var _saved_hud := false
+var _photo_help: CanvasLayer
+var _hint: Label
+var _hint_time := 0.
+var _saving := false
+var last_photo := ""
+
+var cockpit_model: FlightDeck
 var base_fov := 72.0
-var _yoke: Node3D = null
-var _wheel: Node3D = null
-var _throttle: Node3D = null
-var _needles: Array = []            # [spd, pwr, heat]
-var _yoke_base := Vector3.ZERO
-var _thr_base := Vector3.ZERO
 var head_look := Vector2.ZERO       # free-look: x yaw rad, y pitch rad
 # chase framing, derived from the hull's own bounds in _frame_from_hull()
+var _last_center := Vector3.ZERO
+var _chasing := false
 var _tail_z := 10.8                 # aft-most point of the hull, ship-local
 var _standoff := 9.5                # gap between that point and the lens
 var _rise := 3.6                    # how far above the centreline the lens sits
@@ -34,48 +39,14 @@ func setup(s: PlayerShip) -> void:
 	_frame_from_hull()
 	cam = Camera3D.new()
 	cam.fov = base_fov
-	cam.near = 0.15
+	cam.near = 0.10
 	cam.far = 60000.0
 	add_child(cam)
 	cam.current = true
-	if ResourceLoader.exists("res://assets/models/cockpit.glb"):
-		var scn: PackedScene = load("res://assets/models/cockpit.glb")
-		cockpit_model = scn.instantiate()
-		cam.add_child(cockpit_model)
-		cockpit_model.position = Vector3(0, -0.03, 0.08)
-		cockpit_model.visible = false
-		# Practical lighting. The interior sits in the ship's own shadow with
-		# almost no ambient, so without local lights every surface crushed to
-		# black and the cockpit read as a flat slab regardless of its geometry.
-		_add_practical(Vector3(0.0, 0.42, 0.35), Color(0.72, 0.85, 1.0), 1.9, 3.2)
-		_add_practical(Vector3(0.0, -0.10, -0.55), Color(0.45, 0.80, 1.0), 1.1, 1.8)
-		_add_practical(Vector3(0.0, 0.10, 0.95), Color(1.0, 0.72, 0.42), 0.8, 2.2)
-		# same procedural hull treatment as the exterior, tuned for an interior:
-		# fine plating, heavy wear at the touch points, warm instrument bounce
-		HullMaterial.apply(cockpit_model, {
-			"paint": Color(0.17, 0.18, 0.21),
-			"plate_scale": 14.0,
-			"wear": 0.55,
-			"grime": 0.45,
-			"bolts": 0.9,
-			"stripe_amount": 0.0,
-			"rim": Color(0.35, 0.55, 0.85),
-			"rim_strength": 0.25,
-			"glass_tint": Color(0.03, 0.05, 0.07),
-			"detail_fade_start": 6.0,
-			"detail_fade_end": 24.0,
-		})
-		# flight-sim controls: yoke, throttle and gauge needles animate live
-		_yoke = cockpit_model.find_child("Yoke*", true, false)
-		if _yoke:
-			_wheel = _yoke.find_child("YokeWheel*", true, false)
-			_yoke_base = _yoke.rotation
-		_throttle = cockpit_model.find_child("Throttle*", true, false)
-		if _throttle:
-			_thr_base = _throttle.rotation
-		_needles = [cockpit_model.find_child("Needle_spd*", true, false),
-			cockpit_model.find_child("Needle_pwr*", true, false),
-			cockpit_model.find_child("Needle_heat*", true, false)]
+	cockpit_model = FlightDeck.new()
+	cockpit_model.fighter = ship
+	cockpit_model.visible = false
+	cam.add_child(cockpit_model)
 	top_level = true
 
 ## Work the chase standoff out from the hull the player actually flies.
@@ -88,26 +59,16 @@ func setup(s: PlayerShip) -> void:
 func _frame_from_hull() -> void:
 	var ab: AABB = ship.model_aabb
 	_tail_z = ab.position.z + ab.size.z
-	# distance at which the widest transverse span fills a little over half the
-	# vertical frame; the horizontal FOV is far wider, so wingtips always clear
+	# About one third of the width in still flight. Long tails and swept
+	# wingtips stay beyond the near plane at the shortest zoom setting.
 	var half_span := maxf(ab.size.x, ab.size.y) * 0.5
 	var mult: float = clampf(Game.settings.get("cam_distance", 1.0), 0.6, 2.0)
-	_standoff = clampf(half_span / tan(deg_to_rad(base_fov * 0.5) * 0.58), 6.0, 30.0) * mult
-	_rise = clampf(ab.size.y * 1.0, 2.2, 6.0) * mult
+	_standoff = clampf(half_span / tan(deg_to_rad(base_fov * .5) * .79), 5.2, 28.) * mult
+	_rise = clampf(maxf(ab.size.y*1.05,(_tail_z+_standoff)*.255), 3., 7.6) * lerpf(1.,mult,.47)
 
 func refresh_camera_settings() -> void:
 	if is_instance_valid(ship):
 		_frame_from_hull()
-
-func _add_practical(pos: Vector3, col: Color, energy: float, range_m: float) -> void:
-	var l := OmniLight3D.new()
-	l.light_energy = energy
-	l.omni_range = range_m
-	l.light_color = col
-	l.shadow_enabled = false
-	l.light_specular = 0.6
-	cockpit_model.add_child(l)
-	l.position = pos
 
 func cycle() -> void:
 	if mode == Mode.PHOTO:
@@ -120,24 +81,81 @@ func cycle() -> void:
 		ship.model_root.visible = (mode != Mode.COCKPIT) and ship.alive
 	AudioMgr.play_ui("ui_click")
 
-func toggle_photo() -> void:
+func toggle_photo(show_help := false) -> void:
+	if _saving: return
+	var hud := ship.battle.hud as HUD if is_instance_valid(ship) and ship.battle else null
 	if mode == Mode.PHOTO:
 		mode = _photo_prev_mode
+		global_transform = _saved_pose
+		cam.fov = _saved_fov
+		if hud: hud.visible = _saved_hud
+		if _photo_help: _photo_help.visible = false
+		if cockpit_model: cockpit_model.visible = mode==Mode.COCKPIT
 		get_tree().paused = false
-		if cockpit_model:
-			cockpit_model.visible = (mode == Mode.COCKPIT)
 	else:
 		_photo_prev_mode = mode
+		_saved_pose = global_transform
+		_saved_fov = cam.fov
+		_saved_hud = hud!=null and hud.visible
+		# An already paused HUD can retain its previous draw commands.
+		if hud: hud.visible = false
+		if cockpit_model: cockpit_model.visible = false
+		if mode==Mode.COCKPIT:
+			var radius := _tail_z+_standoff*.77
+			var point := ship.global_position+ship.global_basis*Vector3(.66,.27,-.82)*radius
+			look_at_from_position(point,ship.global_position,ship.global_basis.y)
+			cam.fov = 49.
 		mode = Mode.PHOTO
-		if cockpit_model:
-			cockpit_model.visible = false
 		get_tree().paused = true
+		if show_help: _caption(_controls(),4.3)
 	if is_instance_valid(ship) and is_instance_valid(ship.model_root):
 		ship.model_root.visible = (mode != Mode.COCKPIT) and ship.alive
 	process_mode = Node.PROCESS_MODE_ALWAYS
 
+func _controls() -> String:
+	if Game.pad_active: return "LS   Fly      RS   Look      Triggers   Lift      A   Save      B   Close"
+	return "WASD   Fly      Mouse   Look      Wheel   Zoom      Enter   Save      F2   Guide      Esc   Close"
+
+func _caption(text: String, life := 2.) -> void:
+	if not _photo_help:
+		_photo_help = CanvasLayer.new()
+		_photo_help.layer = 26
+		add_child(_photo_help)
+		_hint = Styles.label("",25,FlightTitle.PAPER)
+		_hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		_hint.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+		_hint.add_theme_stylebox_override("normal",Styles.panel(Color("020911c9"),2,Color.TRANSPARENT))
+		_photo_help.add_child(_hint)
+		_hint.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_WIDE)
+		_hint.offset_top = -96.
+		_hint.offset_bottom = -27.
+		_hint.offset_left = 176.
+		_hint.offset_right = -176.
+	_photo_help.visible = true
+	_hint.text = text
+	_hint_time = life
+
+func take_picture() -> void:
+	if _saving or mode!=Mode.PHOTO: return
+	_saving = true
+	if _photo_help: _photo_help.visible = false
+	await RenderingServer.frame_post_draw
+	if not is_inside_tree(): return
+	var folder := "/tmp/helion-v2-evidence/photographs" if Game._hermetic else "user://expedition_photos"
+	DirAccess.make_dir_recursive_absolute(folder)
+	var path := "%s/sortie_%d_%d.png"%[folder,int(Time.get_unix_time_from_system()),Time.get_ticks_msec()]
+	var error := get_viewport().get_texture().get_image().save_png(path)
+	_saving = false
+	if error==OK:
+		last_photo = path
+		var archive := ExplorationJournal.new(not Game._hermetic)
+		archive.photograph(path,"Combat",ship.display_name)
+		_caption("Saved to photographs    /    "+ship.display_name)
+		AudioMgr.play_ui("objective",-14.)
+	else: _caption("Capture failed    /    "+error_string(error))
+
 func add_shake(v: float) -> void:
-	_shake = minf(_shake + v * Game.settings.camera_shake, 1.2)
+	_shake = minf(_shake + v * (0. if Game.settings.reduced_motion else Game.settings.camera_shake), 1.2)
 
 func aim_ray(screen_pos: Vector2) -> Array:
 	return [cam.project_ray_origin(screen_pos), cam.project_ray_normal(screen_pos)]
@@ -149,6 +167,7 @@ func _process(delta: float) -> void:
 		return
 	_shake = maxf(0.0, _shake - delta * 2.2)
 	_shake_t += delta * 34.0
+	if mode!=Mode.CHASE: _chasing = false
 	match mode:
 		Mode.CHASE: _chase(delta)
 		Mode.COCKPIT: _cockpit(delta)
@@ -169,24 +188,40 @@ func _chase(delta: float) -> void:
 	var b := ship.global_transform.basis
 	var speed := ship.linear_velocity.length()
 	var smooth: float = clampf(Game.settings.get("control_smoothing", 0.55), 0.0, 1.0)
-	# boost slides the lens further back — the ship shrinking away reads as speed
-	var boost_pull := 1.22 if ship.boost_on else 1.0
+	var boost_pull := 1.14 if ship.boost_on and not Game.settings.reduced_motion else 1.
 	var want_pos := ship.global_position + b * Vector3(0, _rise, _tail_z + _standoff * boost_pull)
-	# softer follow than the old rig, which was welded to the hull at 26/s. The
-	# camera now trails slightly through a hard turn, so the turn reads as one.
-	global_position = global_position.lerp(want_pos, 1.0 - exp(-lerpf(20.0, 9.5, smooth) * delta))
-	# aim ahead of the nose so the hull sits low in frame with sky above it;
-	# the distance scales with the hull, so every ship frames the same way
-	var look_pt := ship.global_position + (-b.z) * (_standoff * 6.0) + b.y * (_rise * 0.35)
+	# Apply the change of reference frame before damping. World-space lerp
+	# alone adds speed / damping metres to the chase distance each cruise
+	# and lets reverse thrust drive the camera straight into the exhausts.
+	var moved := ship.global_position-_last_center
+	var cut := not _chasing or moved.length_squared()>6400.
+	_last_center = ship.global_position
+	_chasing = true
+	var response := lerpf(21.,10.8,smooth)
+	if cut:
+		global_position = want_pos
+	else:
+		var carry := 1. if Game.settings.reduced_motion else .84
+		var follow := (global_position+moved*carry).lerp(want_pos,1.-exp(-response*delta))
+		var local := b.transposed()*(follow-ship.global_position)
+		local.z = clampf(local.z,_tail_z+.73*_standoff,_tail_z+_standoff*boost_pull+3.6)
+		global_position = ship.global_position + b*local
+	var aim := -b.z
 	if ship.target and is_instance_valid(ship.target):
-		var to_t := (ship.target.global_position - ship.global_position)
-		if to_t.length() < 2500.0 and (-b.z).angle_to(to_t.normalized()) < deg_to_rad(40.0):
-			look_pt = look_pt.lerp(ship.target.global_position, 0.18)
-	var up := b.y
-	var tr := Transform3D(Basis.looking_at(look_pt - global_position, up), global_position)
-	global_transform = global_transform.interpolate_with(tr, 1.0 - exp(-lerpf(18.0, 9.0, smooth) * delta))
-	global_position += global_transform.basis * _shake_off()
-	var motion: float = Game.settings.fov_motion
+		var to_t := ship.target.global_position - ship.global_position
+		var range_weight := 1.-smoothstep(1850.,2500.,to_t.length())
+		var alignment := smoothstep(.766,.93,aim.dot(to_t.normalized()))
+		# Use directions here. A distant target used to drag the ship outside
+		# the picture just before crossing the old 40 degree threshold.
+		aim = aim.lerp(to_t.normalized(),.216*range_weight*alignment).normalized()
+	var look_pt := ship.global_position + aim*(_standoff*6.) + b.y*(_rise*.35)
+	var desired := Basis.looking_at(look_pt-global_position,b.y)
+	if cut:
+		global_basis = desired
+	else:
+		global_basis = global_basis.orthonormalized().slerp(desired,1.-exp(-response*delta))
+	global_position += global_basis*_shake_off()
+	var motion: float = .0 if Game.settings.reduced_motion else Game.settings.fov_motion
 	var want_fov := base_fov + clampf(speed / ship.sdef.speed, 0.0, 2.2) * 9.0 * motion
 	# The FTL drive owns the lens while it is engaged: the spool COMPRESSES the
 	# frame and the breach snaps it wide. Blending that through the speed term
@@ -213,44 +248,20 @@ func _chase(delta: float) -> void:
 		global_position = global_position.lerp(safe, 1.0 - exp(-25.0 * delta))
 
 func _cockpit(delta: float) -> void:
-	# eye raised + pulled back so the whole office is visible by default
-	var eye: Vector3 = ship.sdef.get("eye", Vector3(0, 0.62, -1.6)) + Vector3(0, 0.10, 0.22)
-	var b := ship.global_transform.basis
-	global_position = ship.global_position + b * eye
-	var vib := _shake_off() * 0.5
-	vib += Vector3(sin(_shake_t * 0.31), cos(_shake_t * 0.41), 0) * 0.006 * clampf(ship.linear_velocity.length() / 80.0, 0.2, 1.5) * float(Game.settings.camera_shake)
-	# head: spring back when not holding look; subtle lean into the aim
+	var eye: Vector3 = ship.sdef.get("eye", Vector3(0, .62, -1.6))
+	var b := ship.global_basis
+	var fixed := ship.global_position + b * eye
+	var vib := _shake_off().limit_length(.028)
+	vib += Vector3(sin(_shake_t*.31),cos(_shake_t*.41),0) * .0035 * clampf(ship.linear_velocity.length()/80.,.2,1.5) * (0. if Game.settings.reduced_motion else float(Game.settings.camera_shake))
 	if not Input.is_action_pressed("look_around"):
-		head_look = head_look.lerp(Vector2.ZERO, 1.0 - exp(-6.0 * delta))
-	var sway := Vector2(ship.mouse_offset.x, -ship.mouse_offset.y) * 0.10
-	# +0.14 rad default down-tilt: dash, gauges and yoke sit in frame
-	var h := head_look + sway + Vector2(0.0, 0.14)
-	var hb := b.rotated(b.y, -h.x)
-	hb = hb.rotated(hb.x, -h.y)
-	global_transform = Transform3D(hb, global_position + b * vib)
-	# cockpit stays bolted to the SHIP while the head turns inside it
-	if cockpit_model:
-		cockpit_model.global_transform = Transform3D(b, global_position + b * (vib + Vector3(0, -0.03, 0.08)))
-	# wide sim lens: the full dash + consoles fit the frame
-	var want := base_fov + 14.0 + (6.0 if ship.boost_on else 0.0)
-	if ship.ftl and ship.ftl.engaged():
-		want = base_fov + 14.0 + ship.ftl.fov_offset()
-	cam.fov = lerpf(cam.fov, want, 1.0 - exp(-4.0 * delta))
-	# animate the sim controls from live flight inputs
-	var k := 1.0 - exp(-10.0 * delta)
-	if _yoke:
-		_yoke.rotation.x = lerpf(_yoke.rotation.x, _yoke_base.x - ship.input_pitch * 0.30, k)
-	if _wheel:
-		_wheel.rotation.y = lerpf(_wheel.rotation.y, -ship.input_yaw * 0.85, k)
-	if _throttle:
-		_throttle.rotation.x = lerpf(_throttle.rotation.x, _thr_base.x + ship.input_thrust * 0.55, k)
-	if _needles.size() == 3:
-		var vals := [clampf(ship.linear_velocity.length() / (ship.sdef.speed * ship.sdef.boost_mult), 0, 1),
-			ship.energy / ship.sdef.energy, ship.heat / ship.sdef.heat_cap]
-		for i in 3:
-			var n: Node3D = _needles[i]
-			if n:
-				n.rotation.z = lerpf(n.rotation.z, deg_to_rad(120.0) - vals[i] * deg_to_rad(240.0), k)
+		head_look = head_look.lerp(Vector2.ZERO,1.0-exp(-6.0*delta))
+	var head := head_look + Vector2(ship.mouse_offset.x, -ship.mouse_offset.y)*.055
+	var gaze := b * Basis(Vector3.UP,-head.x) * Basis(Vector3.RIGHT,-head.y)
+	global_transform = Transform3D(gaze, fixed + b*vib)
+	if cockpit_model: cockpit_model.global_transform = Transform3D(b,fixed)
+	var want := 68. + (3. if ship.boost_on else 0.)
+	if ship.ftl and ship.ftl.engaged(): want = 68. + ship.ftl.fov_offset()
+	cam.fov = lerpf(cam.fov,want,1.0-exp(-6.0*delta))
 
 func _orbit(delta: float) -> void:
 	_orbit_ang += delta * 0.25
@@ -273,26 +284,39 @@ func _cinematic(delta: float) -> void:
 	cam.fov = clampf(2000.0 / maxf(d, 10.0), 20.0, 65.0)
 
 func _photo(delta: float) -> void:
+	if _photo_help and _photo_help.visible:
+		_hint_time -= delta
+		if _hint_time<=0.: _photo_help.visible = false
+	if _saving: return
 	var mv := Vector3.ZERO
-	if Input.is_action_pressed("thrust_forward"): mv.z -= 1
-	if Input.is_action_pressed("thrust_back"): mv.z += 1
-	if Input.is_action_pressed("strafe_left"): mv.x -= 1
-	if Input.is_action_pressed("strafe_right"): mv.x += 1
-	if Input.is_action_pressed("move_up"): mv.y += 1
-	if Input.is_action_pressed("move_down"): mv.y -= 1
-	var spd := 60.0 if Input.is_action_pressed("boost") else 20.0
-	global_position += global_transform.basis * mv * spd * delta
+	if Game.pad_active:
+		var axis := Input.get_vector("yaw_left","yaw_right","pitch_down","pitch_up")
+		var look_stick := Input.get_vector("strafe_left","strafe_right","move_up","move_down")
+		mv = Vector3(axis.x,Input.get_axis("thrust_back","thrust_forward"),axis.y)
+		rotate_object_local(Vector3.UP,-look_stick.x*delta*1.72)
+		rotate_object_local(Vector3.RIGHT,-look_stick.y*delta*1.48)
+	else:
+		mv = Vector3(Input.get_axis("strafe_left","strafe_right"),Input.get_axis("move_down","move_up"),Input.get_axis("thrust_forward","thrust_back"))
+	var spd := 48. if Input.is_action_pressed("boost") and not Game.pad_active else 9.5
+	if Input.is_physical_key_pressed(KEY_ALT): spd *= .16
+	global_position += global_basis*mv.limit_length(1.)*spd*delta
 
 func _unhandled_input(event: InputEvent) -> void:
-	if mode != Mode.PHOTO:
-		return
-	# photo mode pauses the tree, so exits MUST be handled here (ALWAYS node)
-	if event.is_action_pressed("photo_mode") or event.is_action_pressed("pause"):
+	if mode!=Mode.PHOTO or _saving: return
+	if event.is_action_pressed("photo_mode") or event.is_action_pressed("pause") or event.is_action_pressed("ui_cancel"):
 		toggle_photo()
 		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
-		get_viewport().set_input_as_handled()
-		return
-	if event is InputEventMouseMotion:
-		var mm := event as InputEventMouseMotion
-		rotate_y(-mm.relative.x * 0.003)
-		rotate_object_local(Vector3.RIGHT, -mm.relative.y * 0.003)
+	elif event.is_action_pressed("ui_accept") and not (event is InputEventKey and event.physical_keycode==KEY_SPACE):
+		take_picture()
+	elif event.is_action_pressed("exp_instruments"):
+		if _photo_help and _photo_help.visible: _photo_help.visible = false
+		else: _caption(_controls(),30.)
+	elif event is InputEventMouseMotion:
+		rotate_y(-event.relative.x*.003*cam.fov/72.)
+		rotate_object_local(Vector3.RIGHT,-event.relative.y*.003*cam.fov/72.)
+	elif event is InputEventMouseButton and event.pressed and event.button_index in [MOUSE_BUTTON_WHEEL_UP,MOUSE_BUTTON_WHEEL_DOWN]:
+		var delta := -1. if event.button_index==MOUSE_BUTTON_WHEEL_UP else 1.
+		cam.fov = clampf(cam.fov+delta*event.factor*3.,12.,94.)
+		_caption("Lens    /    %.0f°"%cam.fov,1.3)
+	else: return
+	get_viewport().set_input_as_handled()

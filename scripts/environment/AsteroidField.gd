@@ -1,47 +1,71 @@
 class_name AsteroidField
 extends Node3D
-## Thousands of instanced asteroids + a pool of physics colliders near the player.
-##
-## Rocks live in a flat array plus a uniform spatial hash. The collider pool only
-## ever scans the 27 hash cells around the player, so field size no longer drives
-## per-tick cost (the old full-array scan + sort of ~1700 rocks was the source of
-## the periodic 13 ms physics spikes).
-
+## Colliders and visual detail share a spatial hash. Collision stays bound to
+## the seeded asteroid, independent of observer, graphics preset and camera.
 const PHYS_POOL := 26
 const PHYS_RANGE := 700.0
-const HASH_CELL := 700.0             # == PHYS_RANGE, so 3x3x3 cells always cover it
-const CHUNK_CELL := 2400.0           # MultiMesh chunk size; bigger = fewer draw calls
+const HASH_CELL := 700.0
+const CHUNK_CELL := 2400.0
+const SHAPES := 4
+const BOUND := 1.1
+const FAR := 9000.0
+const ROCK := preload("res://shaders/asteroid.gdshader")
+const RELIEF := preload("res://assets/models/belt_relief.res")
 
+# Thresholds are apparent radii in pixels. Each pass has its own budget so
+# even a cinematic close-up in a dense cluster has bounded geometry cost.
+const GATES := [
+	Vector4(23.,68.,181.,1.e6),Vector4(17.,46.,122.,280.),
+	Vector4(13.,34.,92.,204.),Vector4(11.,26.,76.,163.),Vector4(8.,19.,57.,126.)]
+const CAPACITY := [
+	Vector4i(12,5,1,0),Vector4i(30,10,3,1),Vector4i(55,19,7,2),
+	Vector4i(80,32,10,4),Vector4i(113,55,15,6)]
+const UPDATE := .071
+const LARGE := 12.
+
+class Batch:
+	var node: MultiMeshInstance3D
+	var mesh: MultiMesh
+	var center := Vector3.ZERO
+	var ids := PackedInt32Array()
+
+var player: Node3D
 var _meshes: Array[Mesh] = []
 var _mm_nodes: Array[MultiMeshInstance3D] = []
-var _rocks: Array = []               # per rock: {pos, scale, variant, rot}
-var _grid := {}                      # Vector3i cell -> PackedInt32Array of rock indices
+var _rocks: Array = []
+var _grid := {}
 var _phys: Array[AsteroidBody] = []
 var _phys_timer := 0.0
-var _shader_mat: ShaderMaterial = null
-var player: Node3D = null
+var _materials: Array[ShaderMaterial] = []
+var _sectors: Array[Batch] = []
+var _detail: Array[Batch] = []
+var _sector_id := PackedInt32Array()
+var _slot := PackedInt32Array()
+var _large := PackedInt32Array()
+var _selected := {}
+var _quality := 0
+var _focus := Vector3.INF
+var _magnification := 0.
+var _thresholds := Vector4()
+var _refresh := 0.
+static var _aggregate: ImageTexture
+static var _gradient: ImageTexture
 
 func _ready() -> void:
-	for i in 4:
-		var path := "res://assets/models/asteroid_%d.glb" % i
-		if ResourceLoader.exists(path):
-			var inst: Node3D = (load(path) as PackedScene).instantiate()
-			var found := inst.find_children("*", "MeshInstance3D", true)
-			if not found.is_empty():
-				var mi := found[0] as MeshInstance3D
-				_meshes.append(mi.mesh)
-				if _shader_mat == null:
-					_shader_mat = _build_rock_material(mi.mesh)
-				# every chunk binds _shader_mat as material_override, so the
-				# embedded material is dead weight — clearing it releases the
-				# duplicated 3.9 MB texture set each GLB carries
-				for s in mi.mesh.get_surface_count():
-					mi.mesh.surface_set_material(s, null)
-			inst.queue_free()
-	if _meshes.is_empty():
-		var fallback := SphereMesh.new()
-		fallback.radius = 1.0
-		_meshes.append(fallback)
+	_meshes.assign(RELIEF.get_meta("levels"))
+	if not _aggregate:
+		_aggregate = ImageTexture.create_from_image(RELIEF.get_meta("aggregate") as Image)
+		_gradient = ImageTexture.create_from_image(RELIEF.get_meta("gradient") as Image)
+	for i in _meshes.size():
+		var surface := ShaderMaterial.new()
+		surface.shader = ROCK
+		surface.set_shader_parameter("aggregate",_aggregate)
+		surface.set_shader_parameter("slopes",_gradient)
+		surface.set_shader_parameter("level",i)
+		_materials.append(surface)
+	_profile()
+	Game.settings_changed.connect(_profile)
+	set_process(false)
 	for i in PHYS_POOL:
 		var sb := AsteroidBody.new()
 		sb.setup(self)
@@ -52,24 +76,20 @@ func _ready() -> void:
 		sb.position = Vector3(0, -100000 - i * 200, 0)
 		_phys.append(sb)
 
-## One ShaderMaterial shared by every rock variant: the four source GLBs embed
-## byte-identical texture sets, so binding one material for all of them removes
-## three redundant copies from VRAM and lets the chunks batch.
-##
-## The albedo now comes from the standalone `assets/textures/asteroid_albedo.png`
-## and the embedded materials are cleared off the meshes afterwards, so the four
-## duplicated copies inside the GLBs are dropped rather than merely unused.
-func _build_rock_material(src_mesh: Mesh) -> ShaderMaterial:
-	var sm := ShaderMaterial.new()
-	sm.shader = load("res://shaders/asteroid.gdshader")
-	const STANDALONE := "res://assets/textures/asteroid_albedo.png"
-	if ResourceLoader.exists(STANDALONE):
-		sm.set_shader_parameter("albedo_tex", load(STANDALONE))
-	else:
-		var base := src_mesh.surface_get_material(0)
-		if base is BaseMaterial3D and (base as BaseMaterial3D).albedo_texture:
-			sm.set_shader_parameter("albedo_tex", (base as BaseMaterial3D).albedo_texture)
-	return sm
+func _profile() -> void:
+	_quality = clampi(int(Game.settings.preset),0,Game.CINEMA)
+	_thresholds = GATES[_quality]
+	for i in _materials.size():
+		_materials[i].set_shader_parameter("quality",_quality)
+		_materials[i].set_shader_parameter("gate",0. if i==0 else GATES[_quality][i-1])
+	for tier in _detail.size():
+		_shadows(_detail[tier].node,tier+1)
+	_focus = Vector3.INF
+	_refresh = 0.
+
+func _shadows(node: MultiMeshInstance3D, tier: int) -> void:
+	node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if tier>=2 and _quality>=2 \
+			else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 
 ## Belt: a thick ring of rocks around center in the XZ plane.
 func populate_belt(center: Vector3, radius: float, tube: float, count: int, seed_v := 1) -> void:
@@ -93,12 +113,10 @@ func populate_cluster(center: Vector3, radius: float, count: int, seed_v := 2) -
 
 func _push_rock(pos: Vector3, rng: RandomNumberGenerator) -> void:
 	_rocks.append({
-		"pos": pos, "scale": _rand_scale(rng), "variant": rng.randi() % _meshes.size(),
+		"pos": pos, "scale": _rand_scale(rng), "variant": rng.randi() % SHAPES,
 		"rot": Basis(Vector3(rng.randf_range(-1, 1), rng.randf_range(-1, 1),
 			rng.randf_range(-1, 1)).normalized(), rng.randf() * TAU),
-		# INSTANCE_CUSTOM for the shader: mineral mix, brightness, crater seed,
-		# ice roll. Four meshes shared across ~1,700 rocks look like four rocks
-		# repeated without it.
+		# Mineral mix, brightness, profile blend and volatile content.
 		"cd": Color(rng.randf(), rng.randf(), rng.randf(), rng.randf())})
 
 func _rand_scale(rng: RandomNumberGenerator) -> float:
@@ -114,66 +132,198 @@ func _rand_scale(rng: RandomNumberGenerator) -> float:
 func reserve_sphere(center: Vector3, radius: float) -> void:
 	assert(_mm_nodes.is_empty(), "Reserve lanes before committing the asteroid field")
 	_rocks = _rocks.filter(func(rock):
-		return (rock.pos as Vector3).distance_to(center) > radius + float(rock.scale) * 1.1)
+		return (rock.pos as Vector3).distance_to(center) > radius + float(rock.scale) * BOUND)
 
-## Call after populate_* to build the MultiMeshes (chunked for culling).
+## Build compact sectors once. A nearby rock moves to a higher-detail batch
+## by exchanging one slot with the tail of its sector, never by duplicating
+## its collider, hiding a second copy in the vertex shader or rebuilding a cell.
 func commit() -> void:
-	for n in _mm_nodes:
-		n.queue_free()
+	for node in _mm_nodes:
+		node.visible = false
+		node.queue_free()
 	_mm_nodes.clear()
 	_grid.clear()
-	if _rocks.is_empty():
-		return
-	# spatial hash for the collider pool
+	_large.clear()
+	_selected.clear()
+	_sectors.clear()
+	_detail.clear()
+	_slot.resize(_rocks.size())
+	_sector_id.resize(_rocks.size())
+	_focus = Vector3.INF
+	_refresh = 0.
+	_phys_timer = 0.
+	set_process(not _rocks.is_empty())
+	if _rocks.is_empty(): return
+	var groups := {}
 	for i in _rocks.size():
-		var c := _hash_cell(_rocks[i].pos)
-		if not _grid.has(c):
-			_grid[c] = PackedInt32Array()
-		_grid[c].append(i)
-	# bucket rocks by variant and spatial chunk for rendering
-	var buckets := {}
-	for rk in _rocks:
-		var cell := Vector3i((rk.pos / CHUNK_CELL).floor())
-		var key := "%d_%d_%d_%d" % [rk.variant, cell.x, cell.y, cell.z]
-		if not buckets.has(key):
-			buckets[key] = []
-		buckets[key].append(rk)
-	for key in buckets:
-		var list: Array = buckets[key]
-		var variant: int = list[0].variant
-		var mm := MultiMesh.new()
-		mm.transform_format = MultiMesh.TRANSFORM_3D
-		mm.use_custom_data = true
-		mm.mesh = _meshes[variant]
-		mm.instance_count = list.size()
-		var mid := Vector3.ZERO
-		for rk in list:
-			mid += rk.pos
-		mid /= list.size()
-		# exact chunk bounds beat the old fixed +/-900 m box: tighter culling and
-		# no popping when a 60 m giant sits on a chunk edge
-		var lo := Vector3.INF
-		var hi := -Vector3.INF
-		for i in list.size():
-			var rk: Dictionary = list[i]
-			var local: Vector3 = rk.pos - mid
-			var xf := Transform3D(rk.rot.scaled(Vector3.ONE * rk.scale), local)
-			mm.set_instance_transform(i, xf)
-			mm.set_instance_custom_data(i, rk.get("cd", Color(0.5, 0.5, 0.5, 0.5)))
-			var rad: float = rk.scale * 1.05
-			lo = lo.min(local - Vector3.ONE * rad)
-			hi = hi.max(local + Vector3.ONE * rad)
-		mm.custom_aabb = AABB(lo, hi - lo)
-		var mmi := MultiMeshInstance3D.new()
-		mmi.multimesh = mm
-		mmi.visibility_range_end = 9000.0
-		mmi.visibility_range_end_margin = 500.0
-		mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		if _shader_mat:
-			mmi.material_override = _shader_mat
-		add_child(mmi)
-		mmi.position = mid
-		_mm_nodes.append(mmi)
+		var p: Vector3 = _rocks[i].pos
+		var cell := _hash_cell(p)
+		if not _grid.has(cell): _grid[cell] = PackedInt32Array()
+		_grid[cell].append(i)
+		if _rocks[i].scale>=LARGE: _large.append(i)
+		var key := Vector3i((p/CHUNK_CELL).floor())
+		if not groups.has(key): groups[key] = PackedInt32Array()
+		groups[key].append(i)
+	for ids: PackedInt32Array in groups.values():
+		var b := _batch(0,ids.size())
+		for j in ids.size():
+			_slot[ids[j]] = j
+			_sector_id[ids[j]] = _sectors.size()
+		_set_members(b,ids)
+		_sectors.append(b)
+	for tier in range(1,_meshes.size()):
+		_detail.append(_batch(tier,CAPACITY[Game.CINEMA][tier-1]))
+
+func _batch(tier: int, capacity: int) -> Batch:
+	var b := Batch.new()
+	var mm := MultiMesh.new()
+	mm.transform_format = MultiMesh.TRANSFORM_3D
+	mm.use_custom_data = true
+	mm.mesh = _meshes[tier]
+	mm.instance_count = capacity
+	mm.visible_instance_count = 0
+	var node := MultiMeshInstance3D.new()
+	node.multimesh = mm
+	node.material_override = _materials[tier]
+	node.visibility_range_end = FAR if tier==0 else 0.
+	node.visibility_range_end_margin = 500. if tier==0 else 0.
+	node.visible = false
+	_shadows(node,tier)
+	add_child(node)
+	_mm_nodes.append(node)
+	b.mesh = mm
+	b.node = node
+	return b
+
+func _write(b: Batch, slot: int, index: int) -> void:
+	var rock: Dictionary = _rocks[index]
+	var pose := Transform3D(rock.rot.scaled(Vector3.ONE*rock.scale),rock.pos-b.center)
+	b.mesh.set_instance_transform(slot,pose)
+	# Quarter intervals select an impact profile. The fractional part
+	# preserves the individual mineral roll without changing the RNG stream.
+	var cd: Color = rock.get("cd",Color(.5,.5,.5,.5))
+	cd.r = (rock.variant+cd.r*.99999)*.25
+	b.mesh.set_instance_custom_data(slot,cd)
+	b.ids[slot] = index
+
+func _set_members(b: Batch, ids: PackedInt32Array) -> void:
+	b.ids = ids.duplicate()
+	if ids.is_empty():
+		b.mesh.visible_instance_count = 0
+		b.node.visible = false
+		return
+	var lo := Vector3.INF
+	var hi := -Vector3.INF
+	for index in ids:
+		var rock: Dictionary = _rocks[index]
+		var extents: Vector3 = Vector3.ONE*(rock.scale*BOUND)
+		lo = lo.min(rock.pos-extents)
+		hi = hi.max(rock.pos+extents)
+	b.center = (lo+hi)*.5
+	b.node.position = b.center
+	for j in ids.size(): _write(b,j,ids[j])
+	b.mesh.custom_aabb = AABB(lo-b.center,hi-lo)
+	b.mesh.visible_instance_count = ids.size()
+	b.node.visible = true
+
+func _take_from_sector(index: int) -> void:
+	var b := _sectors[_sector_id[index]]
+	var slot := _slot[index]
+	var tail := b.mesh.visible_instance_count-1
+	if slot!=tail:
+		var swap := b.ids[tail]
+		_write(b,slot,swap)
+		_slot[swap] = slot
+	b.mesh.visible_instance_count = tail
+	b.node.visible = tail>0
+	_slot[index] = -1
+
+func _return_to_sector(index: int) -> void:
+	var b := _sectors[_sector_id[index]]
+	var slot := b.mesh.visible_instance_count
+	_write(b,slot,index)
+	_slot[index] = slot
+	b.mesh.visible_instance_count = slot+1
+	b.node.visible = true
+
+func _process(dt: float) -> void:
+	_refresh -= dt
+	if _refresh>0.: return
+	_refresh = UPDATE
+	var camera := get_viewport().get_camera_3d()
+	if camera==null: return
+	var pixels := clampf(get_viewport().get_visible_rect().size.y,480.,1440.)
+	var magnification := absf(camera.get_camera_projection().y.y)*pixels*.5
+	var focus := to_local(camera.global_position)
+	if absf(magnification-_magnification)<.5 and focus.distance_squared_to(_focus)<1.:
+		return
+	_select(focus,magnification)
+
+func _consider(index: int, eye: Vector3, pixels: float, gate: float, ranked: Array[Vector2]) -> void:
+	var rock: Dictionary = _rocks[index]
+	var d2 := (rock.pos as Vector3).distance_squared_to(eye)
+	var extent: float = rock.scale*pixels
+	if d2>FAR*FAR or d2*gate*gate>extent*extent: return
+	var score := extent/sqrt(maxf(.001,d2))
+	ranked.append(Vector2(score,index))
+
+func _select(eye: Vector3, pixels: float) -> void:
+	_focus = eye
+	if absf(pixels-_magnification)>=.5:
+		_magnification = pixels
+		for surface in _materials:
+			surface.set_shader_parameter("magnification",pixels)
+	var gates: Vector4 = GATES[_quality]
+	var quota: Vector4i = CAPACITY[_quality]
+	var ranked: Array[Vector2] = []
+	var cell := _hash_cell(eye)
+	var gate := gates.x*.89
+	# Most rocks never need inspection outside the same 27 cells used by
+	# physics. A separate short list catches distant giants through a lens.
+	var span := clampi(ceili(10.*pixels/(HASH_CELL*gate)),1,2)
+	for x in range(-span,span+1):
+		for y in range(-span,span+1):
+			for z in range(-span,span+1):
+				var key := cell+Vector3i(x,y,z)
+				if not _grid.has(key): continue
+				for index in _grid[key]:
+					if _rocks[index].scale<LARGE: _consider(index,eye,pixels,gate,ranked)
+	for index in _large: _consider(index,eye,pixels,gate,ranked)
+	ranked.sort_custom(func(a: Vector2,b: Vector2): return a.x>b.x if a.x!=b.x else a.y<b.y)
+	var chosen := {}
+	var thresholds := gates
+	for entry in ranked:
+		var id := int(entry.y)
+		var previous: int = _selected.get(id,0)
+		for j in range(3,-1,-1):
+			if quota[j]<=0:
+				# A full batch moves the actual boundary inward. Begin the
+				# morph at the largest rejected radius to prevent a jump
+				# when two rocks swap rank in a dense cluster.
+				if entry.x>thresholds[j]: thresholds[j] = minf(entry.x,gates[j]*1.45)
+				continue
+			if entry.x >= gates[j]*(.89 if previous>j else 1.):
+				chosen[id] = j+1
+				quota[j] -= 1
+				break
+		if quota==Vector4i.ZERO and not chosen.has(id): break
+	for j in 4:
+		if absf(thresholds[j]-_thresholds[j])>.05:
+			_thresholds[j] = thresholds[j]
+			_materials[j+1].set_shader_parameter("gate",thresholds[j])
+	if chosen==_selected: return
+	for id in _selected:
+		if not chosen.has(id): _return_to_sector(id)
+	var active := [PackedInt32Array(),PackedInt32Array(),PackedInt32Array(),PackedInt32Array()]
+	for id in chosen:
+		if not _selected.has(id): _take_from_sector(id)
+		active[chosen[id]-1].append(id)
+	# A camera crossing the bisector of two rocks changes their rank.
+	# Keep stable instance slots when the membership itself is unchanged.
+	for j in _detail.size():
+		active[j].sort()
+		if _detail[j].ids!=active[j]: _set_members(_detail[j],active[j])
+	_selected = chosen
 
 func _hash_cell(p: Vector3) -> Vector3i:
 	return Vector3i((p / HASH_CELL).floor())

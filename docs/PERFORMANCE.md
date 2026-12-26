@@ -1,3 +1,5 @@
+> These historical measurements apply to the 1.3 edition. See [Planetfall measurements](V2_PRODUCTION.md) for version 2.0.0.
+
 # Helion Vanguard — macOS Performance Report
 
 **Test machine:** MacBook (Apple M1, 8-core, Apple7 GPU), macOS 26 (Darwin 25.6),

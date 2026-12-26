@@ -9,10 +9,27 @@ var battle: Node = null
 var traversed := false
 var _previous := Vector3.ZERO
 var _tracking := false
+var encoder: MeshInstance3D
+var status: ShaderMaterial
+var _transit_time := 0.
+var _spool := 0.
+var _last_status := -1.
 
 func build(with_collision := true) -> void:
 	name = "HelionRelay07"
-	add_child(MODEL.instantiate())
+	var stage := MODEL.instantiate()
+	add_child(stage)
+	HullMaterial.apply(stage,{"authored":true,"panel_detail":.42,"plate_scale":.37,
+		"seam_depth":.19,"wear":.3,"bolts":.4,"grime":.25})
+	encoder = stage.find_child("PhaseRotor",true,false) as MeshInstance3D
+	for piece: MeshInstance3D in stage.find_children("*","MeshInstance3D",true,false):
+		piece.lod_bias = 1.54
+		if piece!=encoder: continue
+		# Only the moving alignment ring changes colour on clean transit.
+		for i in piece.mesh.get_surface_count():
+			if piece.mesh.surface_get_material(i).resource_name.ends_with("_relay_phosphor"):
+				status = piece.get_active_material(i).duplicate() as ShaderMaterial
+				piece.set_surface_override_material(i,status)
 	if not with_collision:
 		set_physics_process(false)
 		return
@@ -41,6 +58,24 @@ func _box(body: StaticBody3D, pos: Vector3, dimensions: Vector3, angle := 0.0) -
 	collision.position = pos
 	collision.rotation.z = angle
 
+func _process(dt: float) -> void:
+	if not encoder: return
+	if traversed: _transit_time += dt
+	var approach := .0
+	if is_instance_valid(battle) and is_instance_valid(battle.player):
+		var offset := to_local(battle.player.global_position)
+		var track := 1.-smoothstep(CLEAR_RADIUS,1.8*CLEAR_RADIUS,Vector2(offset.x,offset.y).length())
+		approach = (1.-smoothstep(80.,490.,absf(offset.z)))*track
+	_spool = lerpf(_spool,approach,1.-exp(-dt*5.))
+	if not Game.settings.reduced_motion:
+		encoder.rotation.z = wrapf(encoder.rotation.z+dt*(.036+.29*_spool),-PI,PI)
+	if not status: return
+	var energy := 1.84+_spool*.84
+	if traversed: energy = 1.94+exp(-_transit_time*2.)*1.52*float(Game.settings.flash_intensity)
+	if absf(energy-_last_status)>.01:
+		status.set_shader_parameter("emission_energy",energy)
+		_last_status = energy
+
 func _physics_process(_delta: float) -> void:
 	if traversed or not is_instance_valid(battle) or battle.loading_in_progress():
 		return
@@ -54,6 +89,7 @@ func _physics_process(_delta: float) -> void:
 		if Vector2(crossing.x, crossing.y).length() < CLEAR_RADIUS \
 				and _previous.distance_to(local) < 150.0:
 			traversed = true
+			if status: status.set_shader_parameter("emission_color",Color(.18,.95,.56))
 			battle.score += 150
 			player.energy = minf(player.energy + 25.0, float(player.sdef.energy))
 			battle.hud.kill_feed("CLEAN TRANSIT   +150")

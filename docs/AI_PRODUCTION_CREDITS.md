@@ -8,6 +8,9 @@ project owner:
 2. Subsequent implementation passes used **GPT-5.6 Sol**.
 3. A later refinement pass used **Opus 5**.
 4. Version **1.3.0** was completed with **Astra**.
+5. Version **2.0.0, Planetfall** used Codex and GPT-6.3 Astra agents for
+   procedural Blender modeling, world simulation, flight systems, combat,
+   shaders and verification in Godot 4.7.2.
 
 These tools assisted with implementation, debugging, visual and audio asset
 generation, documentation, testing, and release preparation. Creative

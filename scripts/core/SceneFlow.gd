@@ -68,7 +68,7 @@ func begin(context: Dictionary = {}) -> void:
 	_kind = str(context.get("kind", "boot"))
 	_minimum_present_seconds = clampf(float(context.get("min_present_seconds",
 		PRESENT_SECONDS.get(_kind, 8.0))), 0.0, 10.0)
-	if bool(Game.settings.quick_transitions):
+	if bool(Game.settings.quick_transitions) or bool(Game.settings.reduced_motion):
 		_minimum_present_seconds = minf(_minimum_present_seconds, 1.2 if _kind == "boot" else 0.45)
 	_progress.call("reset")
 	_eyebrow.text = str(context.get("eyebrow", "HELION COMMAND  //  FTL INSERTION"))
@@ -367,12 +367,12 @@ func _build_motes() -> void:
 func _process(delta: float) -> void:
 	if not _active or _root == null or not _root.visible:
 		return
-	_time += delta
+	if not Game.settings.reduced_motion: _time += delta
 	var vp := get_viewport().get_visible_rect().size
 	if vp.x <= 1.0 or vp.y <= 1.0:
 		return
 	var pointer := get_viewport().get_mouse_position() / vp - Vector2(0.5, 0.5)
-	var motion_scale := clampf(float(Game.settings.get("camera_shake", 1.0)), 0.0, 1.0)
+	var motion_scale := .0 if Game.settings.reduced_motion else clampf(float(Game.settings.get("camera_shake", 1.0)), 0.0, 1.0)
 	_parallax = _parallax.lerp(pointer * -22.0 * motion_scale, 1.0 - exp(-3.8 * delta))
 	_wallpaper.position = Vector2(-48, -48) + _parallax
 	_orbit_a.position = vp * Vector2(0.77, 0.40) + _parallax * 0.35
@@ -385,7 +385,7 @@ func _process(delta: float) -> void:
 		var x := fposmod(seed.x * vp.x + _time * 22.0 * seed.z, vp.x + 80.0) - 40.0
 		var y := seed.y * vp.y + sin(_time * seed.z + float(i)) * 14.0
 		mote.position = Vector2(x, y) + _parallax * seed.z
-	if _ship_root:
+	if _ship_root and not Game.settings.reduced_motion:
 		_ship_root.rotation.y += delta * 0.28
 		_ship_root.rotation.z = sin(_time * 0.44) * 0.08
 		_ship_root.position.y = sin(_time * 0.72) * 0.20
@@ -426,7 +426,7 @@ func _stop_ambience() -> void:
 
 func _start_cinematic(allow: bool) -> void:
 	_stop_cinematic()
-	if not allow or not ResourceLoader.exists(COMBAT_REEL):
+	if not allow or Game.settings.reduced_motion or not ResourceLoader.exists(COMBAT_REEL):
 		return
 	var stream := load(COMBAT_REEL) as VideoStream
 	if stream == null:
@@ -509,13 +509,17 @@ func _build_ship_diorama(ship_id: String) -> void:
 	var inst := scene.instantiate()
 	_ship_root.add_child(inst)
 	var lo: Dictionary = Game.loadout_for(ship_id)
-	HullMaterial.apply(inst, {
+	var bounds := HullMaterial.apply(inst, {
+		"authored": true,"panel_detail":.115,"seam_depth":.05,
 		"paint": lo.paint, "glow": lo.glow, "plate_scale": 0.8,
 		"wear": 0.34, "grime": 0.22, "bolts": 0.75,
 		"stripe": lo.glow, "stripe_amount": 0.55,
 		"rim": Color(0.34, 0.55, 0.92), "rim_strength": 0.9,
 	})
-	_ship_root.rotation = Vector3(-0.08, 0.62, -0.08)
+	CombatCrew.seat(inst,ship_id)
+	inst.position = -bounds.get_center()
+	_ship_root.scale = Vector3.ONE*(13.4/maxf(bounds.size.z,bounds.size.x))
+	_ship_root.rotation = Vector3(-.12,2.4,-.14)
 	_ship_container.visible = true
 
 func _clear_ship_diorama() -> void:

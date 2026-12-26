@@ -1,0 +1,22 @@
+[gd_resource type="Resource" script_class="PlanetDefinition" load_steps=2 format=3]
+[ext_resource type="Script" path="res://scripts/explore/PlanetDefinition.gd" id="1"]
+[resource]
+script = ExtResource("1")
+id = "vesper"
+display_name = "VESPER"
+radius = 46500.0
+mass = 2.40e20
+surface_gravity = 7.41
+rotation_period = 2460.0
+atmosphere_height = 7300.0
+atmosphere_density = 0.83
+atmosphere_composition = "CO₂ / Ar"
+temperature_range = Vector2(-32, 58)
+cloud_coverage = 0.32
+wind_strength = 18.0
+terrain_seed = 73191
+climate_seed = 1551
+biome_seed = 931
+vegetation_seed = 401
+terrain_amplitude = 1640.0
+survey_direction = Vector3(0.1, 1, -0.11)

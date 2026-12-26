@@ -1,231 +1,75 @@
-<div align="center">
+# Helion Vanguard · Planetfall
 
-<img src="assets/icons/icon.png" width="112" alt="Helion Vanguard icon">
+**Godot Lite 2.0.0** · [Download for Apple Silicon](https://github.com/Bithisarea2010/Helion-Vanguard/releases/tag/v2.0.0) · [Flight guide](docs/CONTROLS_FEATURES.md) · [Build from source](docs/BUILD.md) · [Unity Pro edition](https://github.com/Bithisarea2010/Helion-Vanguard-Pro)
 
-```text
-██╗  ██╗███████╗██╗     ██╗ ██████╗ ███╗   ██╗
-██║  ██║██╔════╝██║     ██║██╔═══██╗████╗  ██║
-███████║█████╗  ██║     ██║██║   ██║██╔██╗ ██║
-██╔══██║██╔══╝  ██║     ██║██║   ██║██║╚██╗██║
-██║  ██║███████╗███████╗██║╚██████╔╝██║ ╚████║
-╚═╝  ╚═╝╚══════╝╚══════╝╚═╝ ╚═════╝ ╚═╝  ╚═══╝
-                  V A N G U A R D
-        ── FLY HARD · STRIKE FIRST · SURVIVE ──
-```
+![SF-7 survey ship crossing the sunlit limb of Elysian](docs/evidence/planetfall/orbit.jpg)
 
-### Godot Lite · fast, colourful third-person space combat for macOS
+Fly a fighter through an asteroid belt, take apart a dreadnought, or trade the guns for a pressure cabin and cross the atmosphere of a living world. Planetfall brings the expedition branch and the original combat game together in the Godot edition. All eight aircraft are available from the start.
 
-Pilot eight distinct starfighters, master the combat sandbox and choose from ten missions and training modes.
+## First flight
 
-[![Release](https://img.shields.io/github/v/release/Bithisarea2010/Helion-Vanguard?style=for-the-badge&color=ff9d2e&label=DOWNLOAD)](https://github.com/Bithisarea2010/Helion-Vanguard/releases/latest)
-[![Godot](https://img.shields.io/badge/Godot-4.7.2-478CBF?style=for-the-badge&logo=godot-engine&logoColor=white)](https://godotengine.org/)
-[![Edition](https://img.shields.io/badge/edition-Lite-35c2ff?style=for-the-badge)](https://github.com/Bithisarea2010/Helion-Vanguard)
-[![Platform](https://img.shields.io/badge/macOS-Apple%20Silicon-111827?style=for-the-badge&logo=apple&logoColor=white)](https://github.com/Bithisarea2010/Helion-Vanguard/releases/latest)
-[![License](https://img.shields.io/github/license/Bithisarea2010/Helion-Vanguard?style=for-the-badge&color=35c2ff)](LICENSE)
+1. Download **Helion-Vanguard-macOS-v2.0.0.zip** from the [release](https://github.com/Bithisarea2010/Helion-Vanguard/releases/tag/v2.0.0). Extract it and open **Helion Vanguard.app**. The build targets Apple Silicon and macOS 13 or later. It has a local ad hoc signature and lacks Apple notarization. See [build and signature details](docs/BUILD.md).
+2. Choose **Explore planets → Elysian → Begin descent**. Press **C** for the flight deck. Watch your clearance, speed and hull temperature as the ship passes through the clouds.
+3. At touchdown press **H** to leave the seat. Walk aft with **S**, use **F** at the airlock and wait for the ramp. Follow the relay marker and scan with **R**. Use **F3** to pose for a portrait and **P** to take the photograph.
+4. Use **F** at the ramp, walk forward to the seat and press **F** again. Launch with **N**, then select the next world with **B** and transfer with **J**. Press **K** in orbit to dock at Meridian.
 
-[Download for macOS](https://github.com/Bithisarea2010/Helion-Vanguard/releases/latest) · [Controls](#flight-controls) · [Build from source](#build-from-source) · [Documentation](#engineering-notes)
+**High** at 85% render scale is the starting profile. **Settings → Video → Cinema** increases near-field geometry, clouds, shadows and water detail. It costs considerably more GPU time. See [measured performance and limitations](docs/V2_PRODUCTION.md).
 
-</div>
+| Through the atmosphere | On the ground |
+| --- | --- |
+| ![Thermal wake rolling over the cockpit during entry](docs/evidence/planetfall/entry.jpg) | ![Golden light through the trees in Elysian's landing valley](docs/evidence/planetfall/meadow.jpg) |
+| The thermal model follows speed and air density. Fast entries heat the airframe. | The forest streams around the landing site. Walk through grass, flowers and groves to the water. |
+| ![Reflective Pathfinder helmet in the meadow](docs/evidence/planetfall/visor.jpg) | ![Moonveil ray in the survey camera at Linnet Cove](docs/evidence/planetfall/linnet.jpg) |
+| Frame the Pathfinder in **F3** with **1–3**. The curved visor reflects the landing site and parked ship. | Select **Linnet Cove / Dive** on Elysian. Recover the Echo-7 recording and photograph both reef species. |
+| ![Raptor on the shore of a Vesper canyon](docs/evidence/planetfall/vesper.jpg) | ![Astronaut beside an open ramp on Selene](docs/evidence/planetfall/selene.jpg) |
+| **Vesper** has iron mesas, salt flats and brine. Try a landing in a dust storm. | **Selene** is an airless moon. Its weaker gravity changes the approach and the astronaut's stride. |
 
-> **Two editions, one universe.** This repository is the lightweight, open Godot
-> edition: quick to download, easy to inspect and built around the original
-> readable space-combat loop. The separate [Unity Pro edition](https://github.com/Bithisarea2010/Helion-Vanguard-Pro)
-> expands the same design language into a larger production pipeline with a
-> 3D cockpit, rebuilt fleet and deeper presentation work.
+Read [the expedition guide](docs/WORLDS.md) for planetary dimensions, surface controls, the dive route, weather and tradeoffs between the five graphics presets.
 
-**Local quality build 1.3.0:** eight playable ships, redesigned Vanguard plus
-Peregrine and Aegis, navigable Relay 07, revised combat HUD, comfort controls,
-original weapon/impact/reward audio and independent flight ambience.
+## Combat
 
-Read [the tested quality report](docs/QUALITY_REPORT.md) for runtime evidence,
-performance measurements and known limits. Open `project.godot` with Godot
-4.7.2; see [build and verification instructions](docs/BUILD.md). The latest local
-Apple Silicon app is `build/quality-1.3.0/Helion Vanguard.app`.
+Choose **Combat → Flight Academy** for training or **Instant Action** for a two-wave engagement. The other eight operations cover patrol, escort, carrier defence, a corvette hunt, a fleet battle, survival, the proving grounds and **Operation Sunfall**.
 
+![Combat through the physical cockpit, with live instruments and the relay in view](docs/evidence/planetfall/cockpit.jpg)
 
+* **W/S** control thrust. Move the mouse to steer. Hold the left mouse button to fire. With a missile lock, use the right button to launch.
+* **R** cycles targets. **T** selects a target near the reticle. Press **G** to deploy flares or **X** to match a target's velocity.
+* **B** opens the live tactical scope. Here **R** cycles tracks, placing current objective systems first. **T** changes range. The wheel or **+ / −** zooms. The battle keeps moving.
+* **C** cycles the chase, cockpit, orbit and cinematic cameras. **P** pauses for a free-flight photograph. The **Flight log** collects your pictures and records.
 
-![A Helion Vanguard starfighter approaching a sunlit world](assets/loading/helion_corridor.png)
+| Attack run | Capital systems |
+| --- | --- |
+| ![The Vanguard making a pass in Instant Action](docs/evidence/planetfall/launch.jpg) | ![A Bastion shield generator selected on the live tactical scope](docs/evidence/planetfall/scanning.jpg) |
+| ![The Bastion after generator and hangar destruction](docs/evidence/planetfall/bastion.jpg) | ![Flight recorder plotting the route, eliminations and performance](docs/evidence/planetfall/report.jpg) |
 
-> **The belt is alive. Your target is moving. Your reactor is hot.**
-> Break formation, acquire lock and turn the void into a battlefield.
+## The hangar
 
-## Enter the battlespace
+![Vanguard on the Meridian inspection turntable](docs/evidence/planetfall/hangar.jpg)
 
-Helion Vanguard is an original, performance-conscious space-combat game built with Godot 4.7.2, Blender and a procedural asset pipeline. Its controls are immediately readable, but the combat model leaves room to grow: directional shields, heat and energy management, target-leading, velocity matching, countermeasures, missile locks and optional momentum flight all matter once the sky fills with hostiles.
+Choose a fighter, configure its weapons and paint, or inspect its survey variant. Press **V** in the hangar to enter the full inspection view. Use **1–5** to move between the airframe, canopy, engines, hardpoints or landing gear, and stern or airlock. Drag to orbit and use the wheel to zoom.
 
-- **Instant Action** — launch directly into an asteroid-belt dogfight.
-- **Nine operations** — progress from Flight Academy to the 15–20 minute campaign strike *Operation Sunfall*.
-- **Eight unlocked player ships** — choose agility, versatility, armor, stealth or long-range missile dominance from the first launch.
-- **Advanced capabilities** — lightspeed drive, geodesic shield impacts, adaptive targeting and an expanded arsenal.
-- **Layered combat systems** — directional shields, armor penetration, ricochets, heat, energy, ammunition and flares.
-- **Living battlefields** — enemy formations, coordinated attack runs, destructible capital-ship subsystems and dense procedural asteroid belts.
-- **Full pilot setup** — remappable keyboard, mouse, trackpad and gamepad controls; fullscreen, render-scale and quality options.
-- **Photo and tactical modes** — frame the battle or step back and read the entire engagement.
+| Aircraft | Combat role |
+| --- | --- |
+| SF-3 Wasp | Interceptor built for a quick turn |
+| SF-7 Vanguard | Balanced all-rounder |
+| SG-9 Hammer | Heavy gunship with reinforced armour |
+| SM-5 Raptor | Strike craft with long-range missile locks |
+| SR-2 Specter | Low-signature interceptor |
+| SA-11 Paladin | Four-engine assault gunship |
+| SF-12 Peregrine | Precision interceptor for railgun passes |
+| SA-14 Aegis | Shielded escort and strike fighter |
 
-## Combat gallery
+| ![Seated combat pilot and instrument coaming](docs/evidence/planetfall/pilot.jpg) | ![Docking at a rotating Meridian observatory](docs/evidence/planetfall/station.jpg) |
+| --- | --- |
+| Flight crew in the SF-7 | Meridian approach and landing pad |
 
-<table>
-  <tr>
-    <td width="50%"><img src="docs/media/combat-lock.png" alt="Target lock during Instant Action"></td>
-    <td width="50%"><img src="docs/media/combat-kill.png" alt="Dogfight kill in an asteroid field"></td>
-  </tr>
-  <tr>
-    <td align="center"><sub><b>ACQUIRE</b> — read velocity, shields and hull state</sub></td>
-    <td align="center"><sub><b>ENGAGE</b> — guns, missiles, heat and energy in motion</sub></td>
-  </tr>
-  <tr>
-    <td width="50%"><img src="docs/media/combat-pursuit.png" alt="Pursuing an enemy fighter"></td>
-    <td width="50%"><img src="docs/media/combat-belt.png?raw=1" alt="Flying through the asteroid belt"></td>
-  </tr>
-  <tr>
-    <td align="center"><sub><b>PURSUE</b> — lead the target through a three-dimensional battlespace</sub></td>
-    <td align="center"><sub><b>SURVIVE</b> — fight among moons, nebulae and thousands of rocks</sub></td>
-  </tr>
-</table>
+## Development
 
-<div align="center">
+The game uses **Godot 4.7.2 stable**, GDScript and Forward+. Open `project.godot` and run the main scene with **F5**. The models are checked in. Blender is needed only for asset generation.
 
-### Fleet intelligence
+* [Build and verification](docs/BUILD.md) covers the Mac package, source archive, test commands and content checks.
+* [Planetfall production record](docs/V2_PRODUCTION.md) documents the test scope, performance and remaining limitations.
+* [Modeling guide](docs/MODELING.md) maps current 3D assets to their Blender generators. [World guide](docs/WORLDS.md) covers terrain, vegetation, storms and water.
+* [Production credits](docs/AI_PRODUCTION_CREDITS.md) and [handoff record](docs/ASTRA_CODEX_HANDOFF.md) describe the development workflow.
 
-</div>
-
-<table>
-  <tr>
-    <td width="33%"><img src="assets/loading/helion_plate_leviathan.jpg" alt="Leviathan supercarrier"></td>
-    <td width="33%"><img src="assets/loading/helion_plate_sovereign.jpg" alt="Sovereign dreadnought"></td>
-    <td width="33%"><img src="assets/loading/helion_plate_paladin.jpg" alt="Paladin gunship"></td>
-  </tr>
-  <tr>
-    <td align="center"><b>LEVIATHAN</b><br><sub>Supercarrier</sub></td>
-    <td align="center"><b>SOVEREIGN</b><br><sub>Dreadnought</sub></td>
-    <td align="center"><b>PALADIN</b><br><sub>Gunship</sub></td>
-  </tr>
-</table>
-
-## Choose your fighter
-
-| Craft | Role | Combat identity |
-|:--|:--|:--|
-| **SF-3 Wasp** | Interceptor | Fastest and most agile; lethal in skilled hands, unforgiving under fire. |
-| **SF-7 Vanguard** | Assault fighter | Balanced speed, durability and firepower—the fleet's dependable all-rounder. |
-| **SG-9 Hammer** | Heavy gunship | Slow, armored and built to deliver a brutal broadside. |
-| **SM-5 Raptor** | Strike craft | Eighteen missiles and long-range locks for deliberate stand-off attacks. |
-| **SR-2 Specter** | Stealth interceptor | Fast, low-signature hunter that delays enemy target acquisition. |
-| **SA-11 Paladin** | Assault gunship | Four engines, heavy armor and six racks for direct fleet assaults. |
-| **SF-12 Peregrine** | Precision interceptor | Swept canards, railgun passes and agile exits. |
-| **SA-14 Aegis** | Escort strike fighter | Four engines, substantial shields and radar-guided ordnance. |
-
-All eight craft are immediately available. Configure weapons, ordnance, paint and engine glow in the Hangar. Fourteen primary weapon systems and eight ordnance classes support everything from precision railgun passes to saturation attacks.
-
-## Download and play
-
-1. Open the [latest GitHub release](https://github.com/Bithisarea2010/Helion-Vanguard/releases/latest).
-2. Download the latest **Helion Vanguard macOS ZIP**.
-3. Extract the ZIP and open **Helion Vanguard.app**.
-4. If macOS blocks the first launch, Control-click the app and choose **Open**.
-
-The current build is ad-hoc signed but not Apple-notarized. See [the build guide](docs/BUILD.md#code-signing-status) for Gatekeeper details and checksum information in the release notes.
-
-## Flight controls
-
-| Input | Action | Input | Action |
-|:--|:--|:--|:--|
-| Mouse / trackpad | Aim | **W / S** | Thrust / brake and reverse |
-| **A / D** | Strafe | **Q / E** | Roll |
-| **Space / Left Ctrl** | Move up / down | **Left Shift** | Boost |
-| Left mouse | Fire primary | Right mouse | Fire missile |
-| **R / T** | Cycle / crosshair target | **X** | Match target velocity |
-| **G** | Countermeasure flares | **V** | Weapon group |
-| **C** | Cycle camera | **B** | Tactical map |
-| **M** | Toggle flight assist | **P** | Photo mode |
-| **Esc** | Pause | Gamepad | Fully mapped |
-
-Every binding can be changed under **Settings → Controls**. The game releases mouse capture automatically in menus, when paused and when focus is lost.
-
-## Built as a complete pipeline
-
-```text
-       BLENDER GENERATORS                 GODOT 4.7.2
-  ┌────────────────────────┐       ┌─────────────────────────┐
-  │ ships · fleets · props │──────▶│ scenes · AI · missions │
-  │ greebles · vertex AO   │       │ combat · HUD · shaders │
-  └────────────────────────┘       └────────────┬────────────┘
-                                                │
-  ┌────────────────────────┐                    ▼
-  │ Python audio synthesis │──────▶  macOS application + ZIP
-  │ icon and asset tooling │          verified release build
-  └────────────────────────┘
-```
-
-The repository includes the gameplay source, procedural Blender generators, original models, synthesized sound effects and loops, the documented project-owner-supplied playlist, shaders, mission logic, test hooks and performance documentation. Scene stubs stay small because much of the game is assembled in code.
-
-<details>
-<summary><b>Repository map</b></summary>
-
-```text
-project.godot          Godot 4.7.2 project entry point
-scenes/                Scene stubs and test scenes
-scripts/               GDScript gameplay, UI, AI and systems
-shaders/               Hull, sky, planet and effects shaders
-assets/                Models, audio, fonts, icons and textures
-blender_src/           Procedural generators and Blender sources
-tools/                 Audio synthesis and icon generation
-tests/                 Runtime and deterministic effect probes
-docs/                  Build, controls, performance and audit notes
-```
-
-</details>
-
-## Build from source
-
-Requirements for the tested local app: **Godot 4.7.2**, Apple Silicon and macOS
-13 or newer. The local builder packages the installed matching runtime, so
-mismatched export templates are not used.
-
-```sh
-GODOT="/Applications/További programok Boldi/Fejlesztés/Godot.app/Contents/MacOS/Godot"
-"$GODOT" --headless --path . --import
-python3 tools/build_local_macos.py
-# Existing recognized 1.3.0 build: append --replace.
-```
-
-For signing, installation, asset regeneration and the automated combat harness, read [docs/BUILD.md](docs/BUILD.md).
-
-## Engineering notes
-
-| Document | What it covers |
-|:--|:--|
-| [Build guide](docs/BUILD.md) | Export, signing, automated runs and asset regeneration |
-| [Controls and features](docs/CONTROLS_FEATURES.md) | Tested controls, game systems and macOS behavior |
-| [Performance](docs/PERFORMANCE.md) | Rendering presets, measurements and optimization notes |
-| [120-fix ledger](docs/FIXES_120.md) | Concrete quality and stabilization work |
-| [Limitations](docs/LIMITATIONS.md) | Current boundaries and known constraints |
-| [Licenses and attribution](LICENSES.md) | Original work and third-party notices |
-
-## License
-
-The repository includes an [MIT license](LICENSE). Third-party fonts and CC0 texture sources remain under their respective licenses and are documented in [LICENSES.md](LICENSES.md) and [`assets/manifest.json`](assets/manifest.json).
-
----
-
-<div align="center">
-
-```text
-         .       *        .       +       .
-    *        ────────[ HELION CONTROL ]────────
-         VECTOR LOCKED  ·  WEAPONS FREE
-    .        +        *       .        *
-```
-
-**Built with Godot, Blender, procedural tools and an unreasonable affection for glowing engines.**
-
-[Download latest release](https://github.com/Bithisarea2010/Helion-Vanguard/releases/latest) · [Report an issue](https://github.com/Bithisarea2010/Helion-Vanguard/issues)
-
-## Production credits
-
-Helion Vanguard is directed and owned by Bithisarea / Original Games. The
-project's staged AI-assisted workflow is documented in
-[AI production credits](docs/AI_PRODUCTION_CREDITS.md), including the 1.3.0
-Astra production pass.
-
-</div>
+The screenshots above are Godot game captures. Some use a fixed inspection camera or a scripted test encounter. The [MIT licence](LICENSE) covers the project code. Fonts, textures and optional source audio are documented in [LICENSES.md](LICENSES.md) and [the asset manifest](assets/manifest.json). The distributed Mac application uses the original synthesized flight themes.

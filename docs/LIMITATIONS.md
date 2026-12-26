@@ -1,45 +1,16 @@
-# Helion Vanguard — Known Limitations (honest list)
+# Known limits in Planetfall 2.0.0
 
-This is a complete, playable vertical slice, not a shipped retail product.
-The following limitations remain:
+## Flight and exploration
 
-## Content & visuals
-- Ship and station models are stylised procedural hard-surface builds.
-  They read well in motion but are simpler than hand-sculpted AAA hero
-  assets (no baked normal-map panel lines or decals).
-- The ship-graveyard, jump-gate and mining-rig set pieces from the original
-  wish list are not separate models; environments differentiate through
-  layout, nebula palette, planets and asteroid density instead.
-- Cockpit instruments show real data via the HUD overlay; the physical
-  cockpit screens themselves are static emissive panels.
-- Radio chatter is text + blip (no voice acting).
-- Damage model: directional shields, per-hit armor/penetration math and
-  destructible subsystems on capitals are implemented; fighters do not shed
-  visible hull pieces (they emit damage smoke/fire and explode in stages).
+* Combat and exploration start separately from the main menu. An exploration flight retains the pilot, ship, cabin and three worlds through transfer, descent and takeoff. A combat mission cannot turn into a ground expedition.
+* The worlds use compact radii of 12 to 60 km. The flight model uses gravity, air density, winds, lift, drag and heat. Guided landings and interplanetary transfers are tuned for short play sessions. The thermal model is a gameplay approximation.
+* Remote landscapes, objects and vegetation use coarser geometry. The game streams detailed ground, plants and collision shapes close to the observer. Fine leaves and distant rocks do not have individual colliders. Fast approaches can reveal patches changing detail.
+* Elysian's Linnet Cove is the authored underwater survey. Selene is deliberately airless and barren. The richest plant life is in Elysian's valleys.
+* In combat the live scope supports track selection and ranging. It does not issue orders to allied pilots. The detailed damage targets are on larger ships and stations. Radio calls use text and audio cues.
 
-## Systems
-- Repair drone, decoy drone and ECM from the wish list are not implemented
-  (flares, chaff-resistance stats and point-defence turrets are).
-- Gamepad is supported with a fixed default layout; remapping UI captures
-  keyboard/mouse rebinds (gamepad rebinding accepts button presses too,
-  but axes cannot be rebound from the UI).
-- The tactical map is a live situational display, not an interactive
-  order-issuing map.
-- Photo mode is free-fly + game pause; it has no filter/DoF options.
+## Platform and performance
 
-## Platform
-- The app is **ad-hoc signed**, not notarised (no Developer ID certificate
-  was available on the build machine). It launches normally when copied
-  locally; downloaded copies may need right-click → Open once.
-- Universal (Intel + Apple Silicon) binary comes from the official Godot
-  export template; performance was profiled on Apple Silicon (M1) only.
-- Godot 4.7 on macOS renders via Metal (Forward+); no MetalFX upscaling —
-  the render-scale slider uses bilinear scaling.
-
-## Performance
-- On a base M1 at 5K fullscreen with the High preset, gameplay holds the
-  60 fps vsync cap in typical fights (GPU ≈ 24 ms); heavy multi-capital
-  scenes can dip. Use Medium or a lower render scale on older Intel Macs.
-- Asteroid fields are visual MultiMeshes + a pooled ring of physics
-  colliders around the player. Rocks farther than ~700 m are not
-  physically collidable (AI avoidance uses the same colliders).
+* The downloadable build is **Apple Silicon arm64** for macOS 13 or later. A local ad hoc signature passes integrity checks but has no Apple Developer ID or notarization. macOS may block a downloaded copy. [Build from source](BUILD.md) if required.
+* The measured machine was an Apple M1 with 8 GB of memory. Other GPUs, operating systems and physical controllers have not been qualified for this release. Gamepad tests inject events through Godot.
+* Allow time on the first launch for shader preparation and the first scene. Start at **High** with 85% render scale. The **Cinema** profile prioritizes detail for photography and can drop below 20 fps. Restart the expedition after selecting a new preset. See the [measurements](V2_PRODUCTION.md).
+* The downloadable app and source archives omit six optional MP3s whose redistribution rights are unconfirmed. The game includes the original synthesized flight themes.

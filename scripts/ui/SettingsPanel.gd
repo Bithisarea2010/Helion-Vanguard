@@ -18,7 +18,8 @@ const QUALITY_SUMMARIES := [
 	"Fastest • FXAA • no bloom or dynamic shadows • 45% asteroid density",
 	"Efficient • SMAA • bloom • 70% asteroid density • no dynamic shadows",
 	"Recommended • 2× MSAA • 2K shadows • full effects and asteroid density",
-	"Maximum • 4× MSAA + TAA • 4K/560 m shadows • 135% rocks • 130% effects",
+	"Ultra • 4× MSAA + TAA • 4K shadows • long range vegetation",
+	"Cinema • 8K shadows • reflected light • fine foliage • high GPU cost",
 ]
 
 var _rebind_action := ""
@@ -33,6 +34,9 @@ func _ready() -> void:
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	process_mode = Node.PROCESS_MODE_ALWAYS
 	add_to_group("settings_panel")
+	_build_controls()
+
+func _build_controls() -> void:
 
 	var dim := ColorRect.new()
 	dim.color = Color(0.005, 0.012, 0.025, 0.92)
@@ -52,10 +56,14 @@ func _ready() -> void:
 	cc.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	margin.add_child(cc)
 	var panel := PanelContainer.new()
-	panel.add_theme_stylebox_override("panel", Styles.panel(
-		Color(0.025, 0.045, 0.080, 0.99), 10, Color(Styles.CYAN.r, Styles.CYAN.g, Styles.CYAN.b, 0.42)))
+	var border := Styles.panel(Color("06121cef"),4,Color("284454"))
+	border.content_margin_left = 34.
+	border.content_margin_right = 34.
+	border.content_margin_top = 23.
+	border.content_margin_bottom = 23.
+	panel.add_theme_stylebox_override("panel",border)
 	var available := get_viewport_rect().size - Vector2(56, 48)
-	panel.custom_minimum_size = Vector2(minf(980.0, available.x), minf(760.0, available.y))
+	panel.custom_minimum_size = Vector2(minf(1480.0, available.x), minf(982.0, available.y))
 	cc.add_child(panel)
 
 	var vb := VBoxContainer.new()
@@ -65,10 +73,23 @@ func _ready() -> void:
 
 	var tabs := TabContainer.new()
 	tabs.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	tabs.add_theme_font_override("font", Styles.title_font())
-	tabs.add_theme_font_size_override("font_size", 14)
-	tabs.add_theme_color_override("font_selected_color", Styles.CYAN)
-	tabs.add_theme_color_override("font_unselected_color", Styles.DIM)
+	var bar := tabs.get_tab_bar()
+	bar.add_theme_font_override("font",Styles.body_font())
+	bar.add_theme_font_size_override("font_size",27)
+	bar.add_theme_color_override("font_selected_color",FlightTitle.ACCENT)
+	bar.add_theme_color_override("font_unselected_color",FlightTitle.MUTED)
+	for state in ["tab_selected","tab_unselected","tab_hovered","tab_focus"]:
+		var style := Styles.panel(Color("132735") if state!="tab_unselected" else Color("081620"),0,Color("344a53"))
+		style.set_border_width_all(0)
+		style.content_margin_left = 30.
+		style.content_margin_right = 30.
+		if state=="tab_selected":
+			style.border_color = FlightTitle.ACCENT
+			style.border_width_bottom = 3
+		bar.add_theme_stylebox_override(state,style)
+	var inset := Styles.panel(Color("07141f"),0,Color.TRANSPARENT)
+	inset.content_margin_top = 19.
+	tabs.add_theme_stylebox_override("panel",inset)
 	tabs.add_child(_video_tab())
 	tabs.add_child(_audio_tab())
 	tabs.add_child(_game_tab())
@@ -78,7 +99,8 @@ func _ready() -> void:
 
 	var footer := HBoxContainer.new()
 	footer.add_theme_constant_override("separation", 10)
-	var defaults := Styles.button("RESTORE RECOMMENDED VIDEO", 13, Styles.ORANGE)
+	var defaults := Styles.button("RESET VIDEO", 21, FlightTitle.ICE)
+	defaults.name = "ResetVideo"
 	defaults.pressed.connect(func():
 		Game.reset_video_defaults()
 		_rebuild_panel())
@@ -86,10 +108,11 @@ func _ready() -> void:
 	var spacer := Control.new()
 	spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	footer.add_child(spacer)
-	var close := Styles.button("APPLY & CLOSE", 16, Styles.GREEN)
+	var close := Styles.button("APPLY & CLOSE", 22, FlightTitle.ACCENT)
 	close.custom_minimum_size.x = 220
 	close.pressed.connect(_close)
 	footer.add_child(close)
+	close.grab_focus.call_deferred()
 	vb.add_child(footer)
 
 func _header() -> Control:
@@ -101,59 +124,58 @@ func _header() -> Control:
 	hb.add_child(accent)
 	var text := VBoxContainer.new()
 	text.add_theme_constant_override("separation", -2)
-	text.add_child(Styles.label("SYSTEM CONFIGURATION", 25, Color.WHITE, true))
+	text.add_child(Styles.label("Settings", 41, Color.WHITE))
 	text.add_child(Styles.label(
-		"Display, rendering, audio, flight assists and controls", 13, Styles.DIM))
+		"Flight deck    /    Preferences", 21, FlightTitle.MUTED))
 	hb.add_child(text)
 	var spacer := Control.new()
 	spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	hb.add_child(spacer)
-	var version := Styles.label("BUILD %s" % Game.VERSION, 12, Styles.CYAN, true)
+	var version := Styles.label("VANGUARD     /     "+Game.VERSION, 20, FlightTitle.ICE, true)
 	version.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	hb.add_child(version)
 	return hb
 
 func _rebuild_panel() -> void:
-	# The panel is compact enough that rebuilding is safer than trying to keep a
-	# web of controls synchronized after a whole-profile reset.
-	var parent := get_parent()
-	if parent == null:
-		return
-	var fresh := SettingsPanel.new()
-	parent.add_child(fresh)
-	fresh.closed.connect(func(): fresh.queue_free())
-	queue_free()
+	# Retain the host's close signal, pause state and modal ownership.
+	for node in get_children():
+		remove_child(node)
+		node.queue_free()
+	_rebind_action = ""
+	_rebind_button = null
+	_screen_select = null
+	_build_controls()
 
 func _close() -> void:
 	Game.save_settings()
 	closed.emit()
 
 func _section(parent: Node, title: String, text: String = "") -> void:
-	var l := Styles.label(title, 15, Styles.CYAN, true)
+	var l := Styles.label(title, 22, FlightTitle.ICE, true)
 	l.add_theme_color_override("font_shadow_color", Color(0, 0, 0, 0.7))
 	parent.add_child(l)
 	if text != "":
-		var d := Styles.label(text, 12, Styles.DIM)
+		var d := Styles.label(text, 22, FlightTitle.MUTED)
 		d.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		parent.add_child(d)
 
 func _row(parent: Node, title: String, description: String, control: Control) -> void:
 	var card := PanelContainer.new()
 	card.add_theme_stylebox_override("panel", Styles.panel(
-		Color(0.045, 0.075, 0.115, 0.72), 5, Color(0.25, 0.5, 0.7, 0.16)))
+		Color("0c1b27"), 2, Color.TRANSPARENT))
 	var hb := HBoxContainer.new()
 	hb.add_theme_constant_override("separation", 18)
 	card.add_child(hb)
 	var copy := VBoxContainer.new()
-	copy.custom_minimum_size.x = 360
+	copy.custom_minimum_size.x = 440
 	copy.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	copy.add_theme_constant_override("separation", -1)
-	copy.add_child(Styles.label(title, 15, Color(0.90, 0.95, 1.0)))
-	var d := Styles.label(description, 11, Styles.DIM)
+	copy.add_theme_constant_override("separation", 3)
+	copy.add_child(Styles.label(title, 26, FlightTitle.PAPER))
+	var d := Styles.label(description, 21, FlightTitle.MUTED)
 	d.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	copy.add_child(d)
 	hb.add_child(copy)
-	control.custom_minimum_size.x = maxf(control.custom_minimum_size.x, 280.0)
+	control.custom_minimum_size.x = maxf(control.custom_minimum_size.x, 463.0)
 	control.size_flags_horizontal = Control.SIZE_SHRINK_END
 	control.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	_style_input(control)
@@ -162,7 +184,10 @@ func _row(parent: Node, title: String, description: String, control: Control) ->
 
 func _style_input(control: Control) -> void:
 	control.add_theme_font_override("font", Styles.body_font())
-	control.add_theme_font_size_override("font_size", 14)
+	control.add_theme_font_size_override("font_size", 24)
+	if control is OptionButton:
+		control.get_popup().add_theme_font_override("font",Styles.body_font())
+		control.get_popup().add_theme_font_size_override("font_size",24)
 	if control is OptionButton or control is CheckButton:
 		var normal := Styles.panel(Color(0.035, 0.065, 0.105, 1.0), 4,
 			Color(Styles.CYAN.r, Styles.CYAN.g, Styles.CYAN.b, 0.32))
@@ -177,6 +202,7 @@ func _scroll_tab(name_text: String) -> Array:
 	var sc := ScrollContainer.new()
 	sc.name = name_text
 	sc.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	sc.follow_focus = true
 	var vb := VBoxContainer.new()
 	vb.add_theme_constant_override("separation", 8)
 	vb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -220,7 +246,28 @@ func _available_window_sizes() -> Array[Vector2i]:
 func _video_tab() -> Control:
 	var pair := _scroll_tab("VIDEO")
 	var vb: VBoxContainer = pair[1]
-	_section(vb, "DISPLAY", "Output mode and window dimensions. Borderless uses the monitor's native resolution.")
+	_section(vb, "QUALITY")
+	var preset := OptionButton.new()
+	preset.name = "Quality"
+	for name in Game.PRESET_NAMES:
+		preset.add_item(name)
+	preset.selected = int(Game.settings.preset)
+	preset.item_selected.connect(func(i):
+		Game.settings.preset = i
+		_mark()
+		Game.apply_preset()
+		_quality_readout.text = QUALITY_SUMMARIES[i])
+	_row(vb, "Quality preset", "Sets edge smoothing, shadow size, terrain detail and effect density.", preset)
+	_quality_readout = Styles.label(QUALITY_SUMMARIES[int(Game.settings.preset)], 23, FlightTitle.ACCENT)
+	_quality_readout.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	vb.add_child(_quality_readout)
+	var reload_note := Styles.label(
+		"Changes to surface detail and asteroid count take effect the next time you launch.",
+		21, FlightTitle.MUTED)
+	reload_note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	vb.add_child(reload_note)
+
+	_section(vb, "DISPLAY")
 
 	var mode := OptionButton.new()
 	for label in ["Windowed", "Borderless fullscreen (native)", "Exclusive fullscreen"]:
@@ -262,13 +309,13 @@ func _video_tab() -> Control:
 		if int(Game.settings.display_mode) == Game.DisplayMode.WINDOWED:
 			Game.apply_video_settings()
 		_refresh_render_readout())
-	_row(vb, "Window resolution", "Persists correctly; applies immediately in Windowed mode.", _size_select)
+	_row(vb, "Window resolution", "Changes the window size immediately in Windowed mode.", _size_select)
 
 	_section(vb, "RENDER RESOLUTION", "The UI stays native. Values above 100% render 3D above output resolution and downsample it.")
 	var scale_box := VBoxContainer.new()
 	var scale := Styles.hslider(Game.MIN_RENDER_SCALE, Game.MAX_RENDER_SCALE,
 		Game.settings.resolution_scale, 0.01)
-	var scale_value := Styles.label(_scale_text(Game.settings.resolution_scale), 14, Styles.ORANGE, true)
+	var scale_value := Styles.label(_scale_text(Game.settings.resolution_scale), 20, Styles.ORANGE, true)
 	scale_value.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	scale_box.add_child(scale_value)
 	scale_box.add_child(scale)
@@ -278,7 +325,7 @@ func _video_tab() -> Control:
 		_mark()
 		Game.apply_video_settings()
 		_refresh_render_readout())
-	_row(vb, "3D render scale", "50–100% upscales for speed; 125–200% enables true high-resolution supersampling.", scale_box)
+	_row(vb, "3D render scale", "Below 100% saves GPU time. Above 100% supersamples the scene.", scale_box)
 
 	var scaling := OptionButton.new()
 	for label in ["Bilinear", "FSR 1 — sharp spatial", "FSR 2 — temporal", "MetalFX Temporal — macOS"]:
@@ -288,9 +335,9 @@ func _video_tab() -> Control:
 		Game.settings.scaling_mode = i
 		_mark()
 		Game.apply_video_settings())
-	_row(vb, "Scaling filter", "Temporal modes improve sub-native clarity; supersampling always uses direct bilinear downsampling.", scaling)
+	_row(vb, "Scaling filter", "Temporal filters use previous frames to reconstruct detail. Supersampling uses bilinear downsampling.", scaling)
 
-	_render_readout = Styles.label("", 12, Styles.CYAN, true)
+	_render_readout = Styles.label("", 21, FlightTitle.ICE, true)
 	_render_readout.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	vb.add_child(_render_readout)
 	_refresh_render_readout.call_deferred()
@@ -317,33 +364,13 @@ func _video_tab() -> Control:
 		Game.apply_video_settings())
 	_row(vb, "Frame-rate limit", "A cap below the display refresh reduces power, fan noise and GPU load.", fps)
 
-	_section(vb, "QUALITY")
-	var preset := OptionButton.new()
-	for name in Game.PRESET_NAMES:
-		preset.add_item(name)
-	preset.selected = int(Game.settings.preset)
-	preset.item_selected.connect(func(i):
-		Game.settings.preset = i
-		_mark()
-		Game.apply_preset()
-		_quality_readout.text = QUALITY_SUMMARIES[i])
-	_row(vb, "Quality preset", "Ultra now changes AA, shadow resolution/range, geometry density and effect density.", preset)
-	_quality_readout = Styles.label(QUALITY_SUMMARIES[int(Game.settings.preset)], 12, Styles.ORANGE, true)
-	_quality_readout.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	vb.add_child(_quality_readout)
-	var reload_note := Styles.label(
-		"Asteroid and planet density refresh when a mission or the menu is loaded; AA, bloom and shadows apply now.",
-		11, Styles.DIM)
-	reload_note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	vb.add_child(reload_note)
-
 	var shake := _labeled_slider(0.0, 1.5, Game.settings.camera_shake, 0.05, "×")
 	var shake_slider := shake.get_meta("slider") as HSlider
 	shake_slider.value_changed.connect(func(v):
 		Game.settings.camera_shake = v
 		_update_labeled_slider(shake, v, "×")
 		_mark())
-	_row(vb, "Camera shake", "Impact feedback strength; zero disables shake without disabling hit effects.", shake)
+	_row(vb, "Camera shake", "Impact feedback strength. Zero disables shake without disabling hit effects.", shake)
 
 	var camd := _labeled_slider(0.6, 2.0, Game.settings.cam_distance, 0.05, "×")
 	var camd_slider := camd.get_meta("slider") as HSlider
@@ -354,7 +381,7 @@ func _video_tab() -> Control:
 		var live_player := get_tree().get_first_node_in_group("player")
 		if live_player and "cam_rig" in live_player and is_instance_valid(live_player.cam_rig):
 			live_player.cam_rig.refresh_camera_settings())
-	_row(vb, "Chase camera distance", "Standoff multiplier; the whole hull remains framed for every ship.", camd)
+	_row(vb, "Chase camera distance", "Standoff multiplier. The whole hull remains framed for every ship.", camd)
 	return pair[0]
 
 # ------------------------------------------------------------------ audio
@@ -397,7 +424,7 @@ func _game_tab() -> Control:
 		Game.settings.control_smoothing = v
 		_update_labeled_slider(csm, v, "%", 100.0)
 		_mark())
-	_row(vb, "Control smoothing", "Zero is immediate; higher values soften cursor, rotation and thruster steps.", csm)
+	_row(vb, "Control smoothing", "Zero is immediate. Higher values soften cursor, rotation and thruster steps.", csm)
 
 	var inv := CheckButton.new()
 	inv.text = "Enabled"
@@ -439,8 +466,9 @@ func _game_tab() -> Control:
 		Game.settings.hud_scale = v
 		_update_labeled_slider(hud_size, v, "%", 100.0)
 		_mark())
-	_row(vb, "Flight interface size", "Enlarges instruments and radio subtitles; aim markers stay aligned to the world.", hud_size)
-	for spec in [["quick_transitions", "Quick transitions", "Enter play as soon as the scene is ready. Disable for the full cinematic corridor."],
+	_row(vb, "Flight interface size", "Enlarges instruments and radio subtitles. Aim markers stay aligned to the world.", hud_size)
+	for spec in [["reduced_motion", "Reduce camera motion", "Steadies the menus and flight cameras and skips automatic expedition cuts."],
+			["quick_transitions", "Quick transitions", "Enter play as soon as the scene is ready. Disable for the full cinematic corridor."],
 			["flight_hints", "Contextual flight hints", "Shows live key or controller bindings during the first moments of a mission."]]:
 		var key: String = spec[0]
 		var toggle := CheckButton.new()
@@ -471,7 +499,7 @@ func _capabilities_tab() -> Control:
 		_mark()
 		for r in sub_rows:
 			r.modulate = Color(1, 1, 1, 1.0 if on else 0.42))
-	_row(vb, "Master switch", "Gates every system below at once.", master)
+	_row(vb, "Master switch", "Turn the combat systems below on or off together.", master)
 
 	for cfg in [
 			["cap_ftl", "Lightspeed drive", "Hold the FTL key to spool a warp tunnel. Weapons go offline and the hull becomes intangible while cruising. Needs clear space to engage."],
@@ -497,7 +525,7 @@ func _capabilities_tab() -> Control:
 		Game.settings.targeting_hit_rate = v
 		_update_labeled_slider(band, v, "%", 100.0)
 		_mark())
-	_row(vb, "Target hit rate", "Applies immediately; the loop takes a few seconds of sustained fire to settle.", band)
+	_row(vb, "Target hit rate", "Applies immediately. The loop takes a few seconds of sustained fire to settle.", band)
 
 	var enabled_now: bool = bool(Game.settings.advanced_caps)
 	for r in sub_rows:
@@ -507,7 +535,7 @@ func _capabilities_tab() -> Control:
 func _labeled_slider(minimum: float, maximum: float, value: float, step: float,
 		suffix: String, multiplier := 1.0) -> VBoxContainer:
 	var box := VBoxContainer.new()
-	var value_label := Styles.label("", 13, Styles.ORANGE, true)
+	var value_label := Styles.label("", 21, FlightTitle.ACCENT, true)
 	value_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	box.add_child(value_label)
 	var slider := Styles.hslider(minimum, maximum, value, step)
@@ -536,19 +564,21 @@ func _rebuild_controls() -> void:
 	_section(_controls_box, "INPUT BINDINGS",
 		"Select a binding, then press a key, mouse button, gamepad button or move an axis past 65%. Esc cancels.")
 	for action in Game.ACTION_LABELS:
+		if action == "exp_landing":
+			_section(_controls_box,"PLANETFALL","Flight, walking and the survey camera can share a button. Each command is active in its own mode.")
 		var hb := HBoxContainer.new()
 		hb.add_theme_constant_override("separation", 12)
-		var l := Styles.label(Game.ACTION_LABELS[action], 14)
+		var l := Styles.label(Game.ACTION_LABELS[action], 25)
 		l.custom_minimum_size.x = 300
 		l.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		hb.add_child(l)
-		var b := Styles.button(Game.binding_text(action), 12)
-		b.custom_minimum_size.x = 300
+		var b := Styles.button(Game.binding_text(action), 21)
+		b.custom_minimum_size.x = 562
 		var act: String = action
 		b.pressed.connect(func(): _start_rebind(act, b))
 		hb.add_child(b)
 		_controls_box.add_child(hb)
-	var reset := Styles.button("RESET ALL BINDINGS", 13, Styles.ORANGE)
+	var reset := Styles.button("RESET ALL BINDINGS", 18, Styles.ORANGE)
 	reset.pressed.connect(func():
 		Game.reset_bindings()
 		_rebuild_controls())

@@ -1,7 +1,7 @@
 {
   "project": "Helion Vanguard",
-  "version": "1.3.0",
-  "generated": "2026-09-13",
+  "version": "2.0.0",
+  "generated": "2026-12-26",
   "assets": [
     {
       "name": "Aerial Rocks 02",
@@ -43,16 +43,13 @@
       ]
     },
     {
-      "name": "Ship, station, cockpit and turret models",
+      "name": "Legacy flight models and articulated turret",
       "type": "3d_models",
       "author": "Original Games (procedural Blender generators, this project)",
       "source": "blender_src/*.py, blender_src/blends/*.blend",
       "license": "original work, part of this project",
       "files": [
         "assets/models/ship_*.glb",
-        "assets/models/enemy_*.glb",
-        "assets/models/capital_*.glb",
-        "assets/models/base_bastion.glb",
         "assets/models/turret.glb",
         "assets/models/cockpit.glb"
       ]
@@ -81,7 +78,8 @@
         "assets/audio/music/Hyperdrive Conflict.mp3",
         "assets/audio/music/Frontier Combat Drive.mp3",
         "assets/audio/music/Stellar Vanguard.mp3"
-      ]
+      ],
+      "modifications": "Retained in the source checkout. Excluded from the 2.0.0 application and download archive."
     },
     {
       "name": "Application icon",
@@ -129,7 +127,10 @@
       "files": [
         "assets/models/helion_relay.glb"
       ],
-      "usage": "Navigable landmark with collision, approach clearance and one-time traversal reward"
+      "usage": "Navigable landmark with collision, approach clearance and one-time traversal reward",
+      "sha256": {
+        "assets/models/helion_relay.glb": "46683ba86b369db5457ab431e3bdf8449e5365cc3c22975b613ccdd8bafafbd4"
+      }
     },
     {
       "name": "Helion 1.3 sound palette",
@@ -150,6 +151,331 @@
         "assets/audio/sfx/hv_flight_bed.wav"
       ],
       "usage": "Four primary weapons, player impacts, relay and wave rewards, looping flight ambience"
+    },
+    {
+      "name": "Forest Ground 04",
+      "type": "pbr_texture_set",
+      "author": "Rob Tuytel; adjustments by Rico Cilliers",
+      "source": "https://polyhaven.com/a/forest_ground_04",
+      "license": "CC0 1.0",
+      "license_url": "https://polyhaven.com/license",
+      "modifications": "Unmodified 1K diffuse and OpenGL normal JPEG maps. Mipmapped, blended in terrain shader.",
+      "files": [
+        "assets/textures/explore/forest_ground_04_diff_1k.jpg",
+        "assets/textures/explore/forest_ground_04_nor_gl_1k.jpg"
+      ],
+      "sha256": {
+        "assets/textures/explore/forest_ground_04_diff_1k.jpg": "50a4dda30875020c64385261aa7e00e2155b592302fa6794165f58fae73cbd2c",
+        "assets/textures/explore/forest_ground_04_nor_gl_1k.jpg": "9c3a0200e02ce40edffbbf9f5f623ef08ea9b1b7812b556182ec978f88887151"
+      }
+    },
+    {
+      "name": "Cliff Side",
+      "type": "pbr_texture_set",
+      "author": "James Ray Cock and Dario Barresi, processed by Jenelle van Heerden",
+      "source": "https://polyhaven.com/a/cliff_side",
+      "license": "CC0 1.0",
+      "license_url": "https://polyhaven.com/license",
+      "modifications": "Unmodified 1K diffuse and OpenGL normal JPEG maps. Escarpments and volcanic outcrops.",
+      "files": [
+        "assets/textures/explore/cliff_side_diff_1k.jpg",
+        "assets/textures/explore/cliff_side_nor_gl_1k.jpg"
+      ],
+      "sha256": {
+        "assets/textures/explore/cliff_side_diff_1k.jpg": "5c6858541108fc34e5726ecf4d8d942d6301155c489e7341619260f2909570c5",
+        "assets/textures/explore/cliff_side_nor_gl_1k.jpg": "28583860810a7d6d8ffddeaaff463408fc580338fd5a92c67b058207e75375a3"
+      }
+    },
+    {
+      "name": "Leafy Grass",
+      "type": "pbr_texture_set",
+      "author": "Charlotte Baglioni",
+      "source": "https://polyhaven.com/a/leafy_grass",
+      "license": "CC0 1.0",
+      "license_url": "https://polyhaven.com/license",
+      "modifications": "Unmodified 1K diffuse and OpenGL normal JPEG maps. Meadow soil and moss.",
+      "files": [
+        "assets/textures/explore/leafy_grass_diff_1k.jpg",
+        "assets/textures/explore/leafy_grass_nor_gl_1k.jpg"
+      ],
+      "sha256": {
+        "assets/textures/explore/leafy_grass_diff_1k.jpg": "cfa40bc9d9417d1852db8753a8d5917f110c40101179f63543c382e39bc05e4a",
+        "assets/textures/explore/leafy_grass_nor_gl_1k.jpg": "832328216adc0a7e1f70a31d5ee48c9ab7f2152d83816122736cf42ac4b2ebd6"
+      }
+    },
+    {
+      "name": "V2 original exploration assets",
+      "type": "model_shader_audio",
+      "author": "Helion Vanguard project / Codex",
+      "source": "blender_src/exploration_suit.py, blender_src/exploration_audio.py, blender_src/flightdeck_v2.py, blender_src/pathfinder_suit.py, blender_src/vanguard_survey.py, blender_src/survey_fleet.py, blender_src/expedition_fittings.py, scripts/explore, shaders/explore, tools/bake_foliage.py and tools/cloud_field.py, blender_src/tycho_cabin.py and blender_src/meridian_observatory.py, blender_src/survey_crew.py, blender_src/survey_pilot.py, blender_src/orbital_hangar.py, blender_src/reef_fauna.py, blender_src/echo_array.py, tools/TerrainReliefBake.gd, tools/TerrainRegolithBake.gd, tools/OceanFoamBake.gd, tools/field_audio.py, tools/storm_audio.py and tools/HullContactBake.gd, tools/ReefTissueBake.gd",
+      "license": "Original project assets",
+      "modifications": "Pathfinder pressure suit, survey fleet, occupational and scientific equipment, animated vegetation, atmospheric volume, surface relief, water and reef assets, material shaders and synthesized ambience.",
+      "files": [
+        "assets/models/explore/survey_suit.glb",
+        "assets/audio/explore/engine.wav",
+        "assets/audio/explore/forest.wav",
+        "assets/audio/explore/orbit_pad.wav",
+        "assets/audio/explore/rain.wav",
+        "assets/audio/explore/surf.wav",
+        "assets/audio/explore/thunder.wav",
+        "assets/audio/explore/wind.wav",
+        "assets/audio/explore/buffet.wav",
+        "assets/audio/explore/fin_stroke.wav",
+        "assets/audio/explore/oleo.wav",
+        "assets/audio/explore/pressure_door.wav",
+        "assets/audio/explore/regulator.wav",
+        "assets/audio/explore/splash.wav",
+        "assets/audio/explore/step_deck.wav",
+        "assets/audio/explore/step_grit.wav",
+        "assets/audio/explore/step_loam.wav",
+        "assets/audio/explore/subsurface.wav",
+        "assets/models/flightdeck_v2.glb",
+        "assets/textures/explore/leaf_sprays.png",
+        "assets/textures/explore/meadow_sprays.png",
+        "assets/textures/explore/bark_relief.png",
+        "assets/textures/explore/cumulus.hvvol",
+        "assets/textures/explore/elysian_height.res",
+        "assets/textures/explore/breakers.res",
+        "assets/textures/explore/vesper_height.res",
+        "assets/textures/explore/selene_height.res",
+        "assets/models/explore/vanguard_survey.glb",
+        "assets/models/explore/survey_cell.glb",
+        "assets/models/explore/wasp_survey.glb",
+        "assets/models/explore/hammer_survey.glb",
+        "assets/models/explore/raptor_survey.glb",
+        "assets/models/explore/specter_survey.glb",
+        "assets/models/explore/paladin_survey.glb",
+        "assets/models/explore/peregrine_survey.glb",
+        "assets/models/explore/aegis_survey.glb",
+        "assets/collision/wasp_skin.res",
+        "assets/collision/vanguard_skin.res",
+        "assets/collision/hammer_skin.res",
+        "assets/collision/raptor_skin.res",
+        "assets/collision/specter_skin.res",
+        "assets/collision/paladin_skin.res",
+        "assets/collision/peregrine_skin.res",
+        "assets/collision/aegis_skin.res",
+        "assets/models/explore/pressure_lock.glb",
+        "assets/models/explore/landing_gear.glb",
+        "assets/models/explore/survey_relay.glb",
+        "assets/models/explore/pathfinder_suit.glb",
+        "assets/models/explore/tycho_cabin.glb",
+        "assets/models/explore/survey_pilot.glb",
+        "assets/models/explore/survey_pilot_Pathfinder_Aramid.png",
+        "assets/models/explore/survey_pilot_Pathfinder_Ceramic.png",
+        "assets/models/explore/meridian_observatory.glb",
+        "assets/models/explore/meridian_hangar.glb",
+        "assets/models/explore/reef/echo_array.glb",
+        "assets/models/explore/reef/moonveil.glb",
+        "assets/models/explore/reef/moonveil_moonveilAlbedo.png",
+        "assets/models/explore/reef/moonveil_moonveilNormal.png",
+        "assets/models/explore/reef/moonveil_moonveilReflectance.png",
+        "assets/models/explore/reef/sunfin.glb",
+        "assets/models/explore/reef/sunfin_sunfinAlbedo.png",
+        "assets/models/explore/reef/sunfin_sunfinNormal.png",
+        "assets/models/explore/reef/sunfin_sunfinReflectance.png",
+        "assets/ui/destinations/elysian.jpg",
+        "assets/ui/destinations/vesper.jpg",
+        "assets/ui/destinations/selene.jpg",
+        "assets/ui/destinations/linnet.jpg",
+        "assets/models/explore/pathfinder_suit_Pathfinder_Aramid.png",
+        "assets/models/explore/pathfinder_suit_Pathfinder_Ceramic.png",
+        "assets/models/explore/tycho_cabin_Tycho_Canvas.png",
+        "assets/models/explore/tycho_cabin_Tycho_Grip.png",
+        "assets/models/explore/tycho_cabin_Tycho_Powdercoat.png",
+        "assets/models/explore/tycho_cabin_Tycho_Satin.png",
+        "assets/models/explore/pathfinder_suit_Pathfinder_Aramid MR.png",
+        "assets/models/explore/pathfinder_suit_Pathfinder_Aramid Pigment.png",
+        "assets/models/explore/pathfinder_suit_Pathfinder_Ceramic MR.png",
+        "assets/models/explore/pathfinder_suit_Pathfinder_Ceramic Pigment.png",
+        "assets/textures/explore/coral_tissue.res"
+      ],
+      "sha256": {
+        "assets/models/explore/survey_suit.glb": "7151ea9a9e4f093272ad834c97ecdf8428ff9e69e98f5a134eb8c2a69efb7aa3",
+        "assets/audio/explore/engine.wav": "a952ab5483d119f82cdd32f993a3a63c0d3fd3ad06dc2300f68fe25c011442a3",
+        "assets/audio/explore/forest.wav": "0b8ae0eefa582e5ec891423e0bd392e21324f0964a8e7049b3553790b7b8e6ea",
+        "assets/audio/explore/orbit_pad.wav": "4d03ca531f63f3cbe130de988d9268e2ac299f88ca831254882a36acf5b782aa",
+        "assets/audio/explore/rain.wav": "44c0a335ef85ced1bedf664145b6ca1e0eea15671c131e0338ec01330efa69c8",
+        "assets/audio/explore/surf.wav": "639ecdc72a27baf2deef1c5c5ad0ff8cb64139e08363f369c1752cc6f84cbd3a",
+        "assets/audio/explore/thunder.wav": "afc9013230d1eed4f4d6b8f99d6bf85705a0f19f1cc36df5e5b68b886459cac9",
+        "assets/audio/explore/wind.wav": "366ea156d53972bad2535c7a994b6ea65ef0bec594f67ad81a657a3ca9723128",
+        "assets/audio/explore/buffet.wav": "f5c8fd88e0f10fb0377d98758e5d80cbae3bb6280fc0334efea1f13e11fcdf76",
+        "assets/audio/explore/fin_stroke.wav": "3f32e577daf5d984d8317b5a3d1f52e6f8760d06dcce0eea0160bff654ec2cec",
+        "assets/audio/explore/oleo.wav": "ad3c259eb597dfd770ee54edfff366f64573decbf2cf2fe62383f4a7f69298a1",
+        "assets/audio/explore/pressure_door.wav": "211be5d8ae4df1ef7c4e1073dbb3e3f5ae253d750804721345229e7e52e19251",
+        "assets/audio/explore/regulator.wav": "84e31c19f380559d104bd014cbb91d3dd0ac7ba815c0941c7dfe87268bd744fb",
+        "assets/audio/explore/splash.wav": "d69051da618a3bd1472380876738f81cbac9e591e79159991905e9231a8e8138",
+        "assets/audio/explore/step_deck.wav": "22cdb31fe831a2d69f2fe41254926f5b9aa75c3035d1ddc1e66e54dbbe277e15",
+        "assets/audio/explore/step_grit.wav": "a859889746714c56f8e8eeb69e52fc1698f3a6b438569e1f2887aa02085131ca",
+        "assets/audio/explore/step_loam.wav": "a8cd44e09d161160f4ee850e688575d4ada201a13eda939ab0eaabc3c8783396",
+        "assets/audio/explore/subsurface.wav": "9a72fdadf2a1ad177a7b0e0036ad95082155f7d17d2a827a3036c0efc2de17b0",
+        "assets/models/flightdeck_v2.glb": "5ca5d6094f0af5fdcd7a0152a8ef1aa3784465f038f91d089faf980d1ce23179",
+        "assets/textures/explore/leaf_sprays.png": "d5642c9393fba6028390a7596e6d8d2bac470beac6d2a30f48df5dbeb684341d",
+        "assets/textures/explore/meadow_sprays.png": "bde7aac831b91d42f3e4a6f1d7975d64a43c789ae7dd6f714ea8133ecb9bcf2f",
+        "assets/textures/explore/bark_relief.png": "4bcde3446b02f504961c384c11715b374c8a136a6eee3c6c33c1e11915ab8a46",
+        "assets/textures/explore/cumulus.hvvol": "313543cc3ff86c288d1250f012615e6868026ddaf94fec88f84ba867810cc587",
+        "assets/textures/explore/elysian_height.res": "500e5729b5edf184c5ac38bdef248f48810c09352de4c375c10bcaa1f3a4c046",
+        "assets/textures/explore/breakers.res": "4c8a6a9b2eef105f5eea7afe9764f1fb56e114320567744155f9463b6cc44521",
+        "assets/textures/explore/vesper_height.res": "295df309b85aecb8a52f827b59f675a4dc098a776b4b139ded8c9cc3adf0a418",
+        "assets/textures/explore/selene_height.res": "1cb0891eb1b6b1544f09fac27817c6e2f28c1d7b9f36e5772fb31e8fd07e02c8",
+        "assets/models/explore/vanguard_survey.glb": "00fd1f06e152f96b62efcdfaa501dd592db72d9a872c5b2ae107c9e593486e93",
+        "assets/models/explore/survey_cell.glb": "d87c492e77febc5b65d2f4d9329125c264581df58bc5e1bdc61e3d5f09176937",
+        "assets/models/explore/wasp_survey.glb": "145c5c34cd5b4da17df40ac376444f522c458d32c146d65740f230c0dbcfe329",
+        "assets/models/explore/hammer_survey.glb": "28b7f3c4524ebf54fd17e639a2cdb2ee97a279e982689d4302ac97460c0be933",
+        "assets/models/explore/raptor_survey.glb": "1ba3b6ca175413fc710a92b99b2f034514245a2bf46848d91e7d177cfb416ac6",
+        "assets/models/explore/specter_survey.glb": "16590adc48f39305956e312d0530d72d0682d72282acf025577d9434d7c09845",
+        "assets/models/explore/paladin_survey.glb": "4d1e7b19610c7411835af10c195328235e4f85ac7be2e04cf3ebb2d33edf81c8",
+        "assets/models/explore/peregrine_survey.glb": "8abc71c0fb43f35e30c1e7126b9da0ffe1dfe7bb7ea3e8e04eccae2fb0886ad4",
+        "assets/models/explore/aegis_survey.glb": "978106dc0f8b1f2d7af5ef367eec186580d38e011aea306429e2d500070d17a1",
+        "assets/collision/wasp_skin.res": "545b621d6bae816c7e996fed11b6f5d19dd5553103a886321badc605df3a886c",
+        "assets/collision/vanguard_skin.res": "d092ab286c2de8b9eb95691f333efc61776c57477c6ec4890cb3ce53666415fd",
+        "assets/collision/hammer_skin.res": "e2819d96f21d051dd1598929848cb302c3d5cac1c22859fe9ba0b121edf1b7b9",
+        "assets/collision/raptor_skin.res": "91473dc8f18fabb48bfff273d383112454e4e13741cd7bbaa3e8857cd0226994",
+        "assets/collision/specter_skin.res": "eea6b09cd139031c8ae685b96eedffd1ad9122d3e7be1bf5062c3c2cd6f4eb50",
+        "assets/collision/paladin_skin.res": "a7b6744529138435138da506f050775e3d685397aefd8313159770e0e3087528",
+        "assets/collision/peregrine_skin.res": "2e00cca369c81d2973e6a0c562df2c3f693ecd4fb0f7c0b3ee6e2b66f8df4cf2",
+        "assets/collision/aegis_skin.res": "8ed5bc3702020efd0ceff334af09b2f49440999fb7eb9dcc5166d060378c4d24",
+        "assets/models/explore/pressure_lock.glb": "0efce337c5feb2e54b3c7ac7d02d40978f20c68f28e585860442e190f5fe0a68",
+        "assets/models/explore/landing_gear.glb": "821549ac80eedf69b8c71882160e54b5c263541e95791fd24edb634c72351435",
+        "assets/models/explore/survey_relay.glb": "b3ed46da4908ca285baf642f920944cbb3cb3c438e4f32feea99fa151340550f",
+        "assets/models/explore/pathfinder_suit.glb": "885634d39623d7d349740c6efcbf233aa0b63da6007b1baed0d8f2054173cc13",
+        "assets/models/explore/tycho_cabin.glb": "6ffbaea06dc2a0048dddbeb02f7d43603dd4637b29a4ae496d430baf86cd0aa5",
+        "assets/models/explore/survey_pilot.glb": "3fcc2e46cfcdd0589265a9195712dd9ec6dda864db64991a6ec84af516831851",
+        "assets/models/explore/survey_pilot_Pathfinder_Aramid.png": "72860fac3e9eb2d0479cf1dc54efddbd26bf00bfd335eda18a188d1b574100a0",
+        "assets/models/explore/survey_pilot_Pathfinder_Ceramic.png": "776451c28c94e6bb9ea7ed68692fe9365d325d80e216d58df2235e267b419941",
+        "assets/models/explore/meridian_observatory.glb": "5b933de5e74ae88d316b78b117f5637301a8963ac4095b40f64c0b9dafd0b4fa",
+        "assets/models/explore/meridian_hangar.glb": "e8985a7f83a63257966c5610b52b1a46e25c1403efca1e19dfad1bee430f2200",
+        "assets/models/explore/reef/echo_array.glb": "643acf86553b419e6bb9d0fea2e3fbb16f60e9ca9bff34150cef788261e95ff2",
+        "assets/models/explore/reef/moonveil.glb": "5ba1eed8154c76538941077ae0be8f30317a12be6a379f43c53a071ec2d2bcfa",
+        "assets/models/explore/reef/moonveil_moonveilAlbedo.png": "9dcfb35a19f8d3627f55e1b5e1f8d5cfc154b34355984c6d0ed1dc280cee8f6a",
+        "assets/models/explore/reef/moonveil_moonveilNormal.png": "008db59a4131ed4dd32094fe628ef1e609d210a16a854b530ea82c14437c6076",
+        "assets/models/explore/reef/moonveil_moonveilReflectance.png": "d3d4529734b973a27fa0ae2ce28863866d1a72a54021d5a7a29b16fc8b960da3",
+        "assets/models/explore/reef/sunfin.glb": "f9cb3ec9e2f3ebb97c7a44f9b55ced5d0fa63ff535a407fed88675728f904006",
+        "assets/models/explore/reef/sunfin_sunfinAlbedo.png": "7bd2f5e454a0c47ac26f53bc110acf22464a902888d6efed1a6f33554cd74230",
+        "assets/models/explore/reef/sunfin_sunfinNormal.png": "82e779c96e8d71787e8f49efcdfd091b9c0775fd83919a038e364156ceee7463",
+        "assets/models/explore/reef/sunfin_sunfinReflectance.png": "6f0df8bf1f9772df8f9beca16ff80c5d29cdf16f62f477d095ea2e442d6f89a7",
+        "assets/ui/destinations/elysian.jpg": "63d8e86f754b42627fcdc870bff216f28a5e71f35dffe643c7aea22c9b3cad49",
+        "assets/ui/destinations/vesper.jpg": "560105b09b8f0239fe6129703f4e0f8cff3f6f9e94dcf5a20009bb70f6b80841",
+        "assets/ui/destinations/selene.jpg": "e4cc672c572807cff142a8e601582acbea152221065ecb1a8f7e70bc0ef8e088",
+        "assets/ui/destinations/linnet.jpg": "2dad378f369922f500dfafaa89743f798919f71c80e6fa1e0c3a10db9f9c9705",
+        "assets/models/explore/pathfinder_suit_Pathfinder_Aramid.png": "20d4a66f4389ec8f3aa2babfa163b4c89fb4ef8c465e59f29af0443133bc2de9",
+        "assets/models/explore/pathfinder_suit_Pathfinder_Ceramic.png": "a151980977d71116cf186a69c161de67aecc0170b8802dcce938220f6935dfdb",
+        "assets/models/explore/tycho_cabin_Tycho_Canvas.png": "c3ad6eacae4524bc2c3914f729e875f44f9cf6e3130e15d3d96a8686437e1fc1",
+        "assets/models/explore/tycho_cabin_Tycho_Grip.png": "42079232abd96c89d7d7e4e5d560df1a916721a640dc86b0fee1a24f8f21f206",
+        "assets/models/explore/tycho_cabin_Tycho_Powdercoat.png": "a7a406a264d18d771e7d0f4ddb9b5b22e3f89052222c4e99429a1825e6b8bd1a",
+        "assets/models/explore/tycho_cabin_Tycho_Satin.png": "2f41594794f8af0f67db55e70a9d6941f30afc75f1d3796aa88f00a7a8a61816",
+        "assets/models/explore/pathfinder_suit_Pathfinder_Aramid MR.png": "0db098027b830d0e4132674ccea337c7398efcde9d5903e6fe3976ef208cc67e",
+        "assets/models/explore/pathfinder_suit_Pathfinder_Aramid Pigment.png": "63baaa5c9308d4eaf6d49f29eea7ad8a7b77ca2f752aec8e7a3946f2721d68e7",
+        "assets/models/explore/pathfinder_suit_Pathfinder_Ceramic MR.png": "b92afa272550c2dbcecfe49bcc0d12fe24662203069e78b7cc81d99abc2e51ee",
+        "assets/models/explore/pathfinder_suit_Pathfinder_Ceramic Pigment.png": "5e035683b72aad3ae3283c91b5ff75f1a348069b7be6bde575a987a9c2ab317c",
+        "assets/textures/explore/coral_tissue.res": "f5781b3709d507cf7c4dd270975b46c3da7befe3f32852b3f5da7c53e048bdfb"
+      }
+    },
+    {
+      "name": "Fighter flight line",
+      "type": "mesh",
+      "author": "Helion Vanguard project / Codex",
+      "source": "blender_src/combat_fleet.py and blender_src/combat_pilot.py",
+      "license": "Original project assets",
+      "modifications": "Eight original combat hulls, aircrew, canopies and engine hardware. Painted panels use vertex occlusion and metre-scale UVs.",
+      "files": [
+        "assets/models/combat/aegis.glb",
+        "assets/models/combat/hammer.glb",
+        "assets/models/combat/paladin.glb",
+        "assets/models/combat/peregrine.glb",
+        "assets/models/combat/raptor.glb",
+        "assets/models/combat/specter.glb",
+        "assets/models/combat/vanguard.glb",
+        "assets/models/combat/wasp.glb",
+        "assets/models/combat/combat_pilot.glb",
+        "assets/models/combat/combat_pilot_Flight_Pathfinder_Aramid MR.png",
+        "assets/models/combat/combat_pilot_Flight_Pathfinder_Aramid Pigment.png",
+        "assets/models/combat/combat_pilot_Flight_Pathfinder_Aramid.png",
+        "assets/models/combat/combat_pilot_Flight_Pathfinder_Ceramic MR.png",
+        "assets/models/combat/combat_pilot_Flight_Pathfinder_Ceramic Pigment.png",
+        "assets/models/combat/combat_pilot_Flight_Pathfinder_Ceramic.png"
+      ],
+      "sha256": {
+        "assets/models/combat/aegis.glb": "e9aa1e8cd24c91410d72de4f93c1a71a6872276341275fd6bd78fc508e49c09b",
+        "assets/models/combat/hammer.glb": "a3301afb45f83cb9443594f4ce7f1ce7c84a34771821cd761fbfc0fa900444c8",
+        "assets/models/combat/paladin.glb": "ca3281000f9c8b19bb30e69f1cb3ce7d69ddc6a8e50a6ee85dd8ec03a2ad87f8",
+        "assets/models/combat/peregrine.glb": "9b4fb14e13dacd8bb55dda68a0162625479d15737dd5fc1909c4bb11583c5a30",
+        "assets/models/combat/raptor.glb": "14a4690c40d5a94fd986581f1805940a418b8fc1098a5602cf3e6f9ba8d65f78",
+        "assets/models/combat/specter.glb": "cf1280b412a3b18ff05e0ec8330d1e81dfd19a8271433ec1c4089bbeea6cfd2e",
+        "assets/models/combat/vanguard.glb": "de806be84a7aa743fdc81991922ad15246ca8dc03197d79937287079127505e0",
+        "assets/models/combat/wasp.glb": "4c5d063063d73d23eab0e5338e0733656145f7309439f5825b6e659b380ea38b",
+        "assets/models/combat/combat_pilot.glb": "9b402b83f4297ae331bf3081942dd9bd52204f26f711613f539706cf6836d4e4",
+        "assets/models/combat/combat_pilot_Flight_Pathfinder_Aramid MR.png": "07866dd91f5b4f2d0cb5725c9788529b569cef170700bae37b24324b7bf8a7bf",
+        "assets/models/combat/combat_pilot_Flight_Pathfinder_Aramid Pigment.png": "39f2abb4caba2926a2a0dd257a996ab38c100ba70bff113d1734212837071880",
+        "assets/models/combat/combat_pilot_Flight_Pathfinder_Aramid.png": "362d847789610d672b5f39c4577f86626939f6e4c34fd952b53b9e3d56dc9546",
+        "assets/models/combat/combat_pilot_Flight_Pathfinder_Ceramic MR.png": "08001b469ce79cba1f5468fd32ea4398eab3b2b4e70393ee882a4c5a2471f188",
+        "assets/models/combat/combat_pilot_Flight_Pathfinder_Ceramic Pigment.png": "fa71a35d6a1d15f3005b00f44ab10258d7e403daee4d2eeec837f119381b9103",
+        "assets/models/combat/combat_pilot_Flight_Pathfinder_Ceramic.png": "3fdac37edbcf4be83368500ff899a1cab35d5fe420496f20f149ce99cba1ff36"
+      }
+    },
+    {
+      "name": "Orbital weather and mineral relief",
+      "type": "mesh_and_field",
+      "author": "Helion Vanguard project / Codex",
+      "source": "tools/giant_weather.cpp and tools/AsteroidBake.gd",
+      "license": "Original project assets",
+      "modifications": "Periodic 4096 by 2048 column density and four families of hierarchical asteroid surfaces.",
+      "files": [
+        "assets/textures/shear.png",
+        "assets/models/belt_relief.res"
+      ],
+      "sha256": {
+        "assets/textures/shear.png": "f7ecfdefe462466bb518357b2eedf07d880524cb0d305f12ee82622d74bb91c3",
+        "assets/models/belt_relief.res": "16e86ac42413013b4e8a202d411d6c3625433e37d128178eb84aaef4ad017f2e"
+      }
+    },
+    {
+      "name": "Airframe metallurgy",
+      "type": "pbr_relief",
+      "author": "Helion Vanguard project / Codex",
+      "source": "tools/hull_finish.cpp",
+      "license": "Original project assets",
+      "modifications": "Directional machining, ceramic and powder coating relief with a separate pressure and abrasion channel.",
+      "files": [
+        "assets/textures/hull_finish.png"
+      ],
+      "sha256": {
+        "assets/textures/hull_finish.png": "12106fe57f83f62ce8b876ee1a16f1b2f0f9cb0020de1514f6c2ec793f0aa99d"
+      }
+    },
+    {
+      "name": "Capital fleet and raider wings",
+      "type": "mesh",
+      "author": "Helion Vanguard project / Codex",
+      "source": "blender_src/battle_capitals.py, blender_src/battle_components.py, blender_src/battle_contracts.json, blender_src/battle_forms.py, blender_src/battle_foundry.py, blender_src/battle_raiders.py",
+      "license": "Original project assets",
+      "modifications": "Seven capital and installation hulls with 41 articulated turret sockets and 34 destructible systems. Four airframes serve six raider roles.",
+      "files": [
+        "assets/models/base_bastion.glb",
+        "assets/models/capital_carrier.glb",
+        "assets/models/capital_kraken.glb",
+        "assets/models/capital_leviathan.glb",
+        "assets/models/capital_sovereign.glb",
+        "assets/models/capital_talon.glb",
+        "assets/models/capital_warden.glb",
+        "assets/models/enemy_jackal.glb",
+        "assets/models/enemy_mauler.glb",
+        "assets/models/enemy_razor.glb",
+        "assets/models/enemy_widow.glb"
+      ],
+      "sha256": {
+        "assets/models/base_bastion.glb": "7299cc87b6e3227c72477a5fa28141f38b775a2e4055514943df671cc589ac0e",
+        "assets/models/capital_carrier.glb": "2e177b03894126eeb369c017832797174f3dd8539e5a9214c9f7a1d3660d19a9",
+        "assets/models/capital_kraken.glb": "88b44ebf71344f3bee21d8a8841e87484eea3088df5eb400c9b178afba2b0d5f",
+        "assets/models/capital_leviathan.glb": "6979a716f5fd942c1b300941b4176ceef30112c851f1f2c86fd45ab99f62951a",
+        "assets/models/capital_sovereign.glb": "6c1babf8f89b0d09aa6b17d98e5eb271d20c5faa8246afec84d9f5c4b5b27f63",
+        "assets/models/capital_talon.glb": "b86271095f3d23e8f11e4aac119e141f685294b43e26ba325e9ee71d9eca63dd",
+        "assets/models/capital_warden.glb": "8568eac4e9430405e87bfb1e6c8f355095d08ae17fd596600d37034e02f5e988",
+        "assets/models/enemy_jackal.glb": "abff8f7c2b5b41c0951990a224d4470b77e89156e69d2c8f5375c06ca395f8d8",
+        "assets/models/enemy_mauler.glb": "6bcb6ed8ef778814cf464cbdf01675c2016ae8f4ec40a2babe44bae75cfb4149",
+        "assets/models/enemy_razor.glb": "44f00485d3ca6195290ade2235b8dfff13394b4a46d95dc2d527f8ab6a982770",
+        "assets/models/enemy_widow.glb": "1d6e8bdf9ef0b2758fae6ed072e4a0ec444fc39bd3b60d13dbba17ed0fe3a10c"
+      }
     }
   ]
 }

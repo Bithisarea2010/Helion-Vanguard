@@ -43,13 +43,12 @@ func _ready() -> void:
 	_test_targeting_servo()
 	await _test_quality_regressions()
 	print("[TEST] pass=%d fail=%d" % [_passed, _failed])
-	Game.prepare_shutdown()
-	await get_tree().create_timer(0.2).timeout
+	await Game.finish_benchmark()
 	get_tree().quit(0 if _failed == 0 else 1)
 
 func _test_presets() -> void:
-	_check(Game.PRESET_NAMES.size() == 4, "four named quality presets")
-	_check(Game.PRESETS.size() == 4, "four quality definitions")
+	_check(Game.PRESET_NAMES.size() == 5, "five named quality presets")
+	_check(Game.PRESETS.size() == 5, "five quality definitions")
 	var required := ["msaa", "screen_aa", "taa", "glow", "glow_quality",
 		"shadows", "shadow_size", "shadow_distance", "ast_density",
 		"particles", "debris", "sky_size", "planet_segments", "planet_rings"]
@@ -58,6 +57,9 @@ func _test_presets() -> void:
 			_check(preset.has(key), "preset contains %s" % key)
 	var high: Dictionary = Game.PRESETS[2]
 	var ultra: Dictionary = Game.PRESETS[3]
+	var cinema: Dictionary = Game.PRESETS[Game.CINEMA]
+	for item in ["shadow_size","particles","shadow_distance","planet_segments","sky_size"]:
+		_check(cinema[item]>ultra[item],"Cinema increases "+item)
 	_check(int(ultra.msaa) > int(high.msaa), "Ultra increases MSAA")
 	_check(bool(ultra.taa), "Ultra enables TAA")
 	_check(int(ultra.shadow_size) > int(high.shadow_size), "Ultra increases shadow resolution")
@@ -79,6 +81,10 @@ func _test_presets() -> void:
 	_check(_near(viewport.scaling_3d_scale, 1.5), "150 percent render scale reaches viewport")
 	_check(viewport.scaling_3d_mode == Viewport.SCALING_3D_MODE_BILINEAR,
 		"supersampling bypasses temporal upscaler")
+	Game.settings.preset = Game.CINEMA
+	Game.apply_preset()
+	_check(_near(viewport.mesh_lod_threshold,.42),"Cinema keeps fine mesh detail")
+	_check(viewport.msaa_3d == Viewport.MSAA_4X and viewport.use_taa,"Cinema combines spatial and temporal sampling")
 	Game.settings = original
 	Game.apply_preset()
 	Game.apply_video_settings()
@@ -107,7 +113,7 @@ func _test_settings_validation() -> void:
 	_check(Game.settings.display_mode == Game.DisplayMode.EXCLUSIVE, "display mode clamps")
 	_check(Game.settings.window_size == Vector2i(960, 540), "window size clamps")
 	_check(_near(Game.settings.resolution_scale, 2.0), "render scale clamps to 200 percent")
-	_check(Game.settings.preset == 3, "quality preset clamps to Ultra")
+	_check(Game.settings.preset == Game.CINEMA, "quality preset clamps to Cinema")
 	_check(Game.settings.fps_limit == 0, "negative fps cap becomes uncapped")
 	_check(_near(Game.settings.vol_master, 0.0), "master volume clamps low")
 	_check(_near(Game.settings.vol_music, 1.0), "music volume clamps high")
@@ -120,12 +126,18 @@ func _test_settings_validation() -> void:
 
 func _test_background_music_playlist() -> void:
 	var tracks := AudioMgr.background_music_tracks()
-	_check(tracks.size() == 6, "background playlist contains six supplied tracks")
+	var expected := 0
+	if not "--original-score" in OS.get_cmdline_user_args():
+		for candidate in AudioMgr.RANDOM_MUSIC_TRACKS:
+			if ResourceLoader.exists(candidate.path): expected += 1
+	_check(expected==0 or expected==6,"optional audio set is complete or absent")
+	_check(tracks.size() == expected, "expected source or distributable playlist")
+	_check(ResourceLoader.exists("res://assets/audio/music/menu.wav") and ResourceLoader.exists("res://assets/audio/music/combat.wav"),"original score available")
 	var ids := {}
 	for track in tracks:
 		ids[track.id] = true
 		_check(str(track.path).ends_with(".mp3"), "playlist entry uses an MP3 asset")
-	_check(ids.size() == 6, "background playlist track ids are unique")
+	_check(ids.size() == expected, "background playlist track ids are unique")
 	var previous_enabled := AudioMgr.music_enabled()
 	Game.settings.music_enabled = true
 	AudioMgr.play_random_music(0.01)
@@ -535,13 +547,21 @@ func _test_quality_regressions() -> void:
 	add_child(camera)
 	camera.set_process(false)
 	camera.ship = pilot
+	camera.cam = Camera3D.new()
+	camera.add_child(camera.cam)
+	camera.cam.fov = 67.5
+	camera.position = Vector3(3.,1.,-2.)
+	var original := camera.global_transform
 	pilot.model_root = Node3D.new()
 	pilot.add_child(pilot.model_root)
 	camera.mode = CameraRig.Mode.COCKPIT
 	pilot.model_root.visible = false
 	camera.toggle_photo()
 	_check(get_tree().paused and pilot.model_root.visible, "photo from cockpit reveals exterior hull")
+	_check(camera.global_position.distance_to(pilot.global_position)>10., "cockpit photo starts beyond the wing")
+	camera.cam.fov = 29.
 	camera.toggle_photo()
+	_check(_near(camera.cam.fov,67.5) and camera.global_transform.is_equal_approx(original), "return the player's lens and viewpoint after a photograph")
 	_check(not get_tree().paused and not pilot.model_root.visible, "photo exit restores cockpit visibility")
 	for ship_id in ShipDB.SHIPS:
 		var ship: Dictionary = ShipDB.SHIPS[ship_id]

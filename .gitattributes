@@ -1,0 +1,5 @@
+# Owner-supplied optional tracks stay outside source archives and game packs.
+assets/audio/music/*.mp3 export-ignore
+assets/audio/music/*.mp3.import export-ignore
+# Blender's old automatic backups are unnecessary for a source distribution.
+*.blend1 export-ignore

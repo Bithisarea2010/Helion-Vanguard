@@ -16,6 +16,9 @@ var hud_layer: CanvasLayer
 var overlay_layer: CanvasLayer
 var _pause_panel: Control = null
 var _debrief_panel: Control = null
+var _track: Control
+var _final_stats := {}
+var _closing_note := ""
 
 # director state
 var stage := 0
@@ -27,6 +30,7 @@ var _wave_no := 0
 var _spawn_cd := 0.0
 var _spawn_queue: Array = []    # wingmen waiting to be built, one per frame
 var _attack_tokens: Array = []
+var _spawn_serial := 0
 var _target_cache_stamp := -10.0
 var _cached_combatants: Array = []
 var _cached_hostiles: Array = []
@@ -133,10 +137,12 @@ func _ready() -> void:
 	overlay_layer.layer = 10
 	add_child(overlay_layer)
 	overlay_layer.process_mode = Node.PROCESS_MODE_ALWAYS
+	_track = preload("res://scripts/ui/SortieReport.gd").new()
+	overlay_layer.add_child(_track)
+	_track.hide()
 	SceneFlow.report(0.92, "MISSION DIRECTOR", "Authorising launch sequence")
-	_title_card()
 	_mission_start()
-	AudioMgr.ensure_background_music()
+	AudioMgr.ensure_background_music(1.5,"combat")
 	Game.settings_changed.connect(_on_settings_changed)
 	_parse_harness_args()
 	# Keep the corridor over the first frame-driven HDR/deep-sky passes. The
@@ -219,7 +225,7 @@ func _unhandled_input(event: InputEvent) -> void:
 		get_viewport().set_input_as_handled()
 
 func _input(event: InputEvent) -> void:
-	if _initializing or cam_rig == null or hud == null:
+	if over or _initializing or cam_rig == null or hud == null:
 		return
 	if event.is_action_pressed("pause"):
 		if cam_rig.mode == CameraRig.Mode.PHOTO:
@@ -235,23 +241,26 @@ func _input(event: InputEvent) -> void:
 	elif event.is_action_pressed("photo_mode") and not get_tree().paused and not over:
 		# Event-driven entry avoids re-entering on the same just-pressed frame
 		# when CameraRig handles photo exit while the battle is paused.
-		cam_rig.toggle_photo()
+		cam_rig.toggle_photo(true)
 		get_viewport().set_input_as_handled()
 
 func _process(delta: float) -> void:
 	if _initializing or over or get_tree().paused:
 		return
 	mission_time += delta
+	if is_instance_valid(player) and player.alive: _track.record(player,delta)
 	_drain_spawn_queue()
 	if Input.is_action_just_pressed("cycle_target"):
-		player.cycle_target()
+		if hud.show_tacmap: hud.select_track()
+		else: player.cycle_target()
 	if Input.is_action_just_pressed("target_crosshair"):
-		player.target_under_crosshair()
+		if hud.show_tacmap: hud.step_scope(1, true)
+		else: player.target_under_crosshair()
 	if Input.is_action_just_pressed("camera_cycle"):
 		cam_rig.cycle()
 	_director_tick(delta)
 	hud.score = score
-	if _autotest:
+	if _autotest and not over:
 		_autotest_tick(delta)
 	if _shot_dir != "" or _quit_after > 0.0:
 		_harness_tick(delta)
@@ -331,7 +340,7 @@ func _harness_tick(_delta: float) -> void:
 		_quit_after = 0.0
 		if _shot_dir != "":
 			_grab_shot()
-		print("[BENCH] harness complete, shots=%d" % _shot_idx)
+		print("[BENCH] complete captures=%d rounds=%d hits=%d kills=%d capitals=%d" % [_shot_idx,shots_fired,shots_hit,kills,_capitals_alive()])
 		_quit_harness_cleanly(0.4)
 
 func _quit_harness_cleanly(delay := 0.25) -> void:
@@ -504,6 +513,30 @@ func friendly_targets() -> Array:
 	_refresh_target_cache()
 	return _cached_friendlies
 
+## Give the chart an actionable list. An installation contributes a single
+## hull track and its current objectives, instead of flooding the controls
+## with every gun, launcher and structural component at one bearing.
+func priority_contacts() -> Array:
+	var priority: Array = []
+	var ordinary: Array = []
+	var kinds: Array = []
+	var focus: Node3D
+	if mission_id == "main":
+		focus = _bastion
+		kinds = {6:["shieldgen"],7:["shieldgen"],8:["launcher","radar"],9:["reactor"]}.get(stage,[])
+	elif mission_id == "fleet_action":
+		focus = _sovereign
+		kinds = {1:["engine"],2:["launcher"],3:["reactor"]}.get(stage,[])
+	for unit in hostile_targets():
+		if not is_instance_valid(unit) or not unit.alive: continue
+		if unit is Subsystem:
+			if is_instance_valid(unit.owner_ship):
+				if unit.owner_ship == focus and unit.kind in kinds: priority.append(unit)
+				continue
+		ordinary.append(unit)
+	# Keep a stable order even when two tracks pass each other.
+	return priority + ordinary
+
 func request_attack_token(who: Node) -> bool:
 	_attack_tokens = _attack_tokens.filter(func(w): return is_instance_valid(w))
 	var max_tokens := 2 + int(Game.difficulty_scale().count * 1.5)
@@ -548,8 +581,14 @@ func spawn_enemy(eid: String, pos: Vector3, team := Combatant.TEAM_HOSTILE) -> E
 	var e := EnemyShip.new()
 	add_child(e)
 	e.global_position = pos
+	e.formation_index = _spawn_serial
+	_spawn_serial += 1
 	e.setup(eid, self, team)
-	e.look_at(player.global_position if player else Vector3.ZERO, Vector3.UP)
+	var face: Vector3 = player.global_position if player else Vector3.ZERO
+	var axis := (face-pos).normalized()
+	if axis.length_squared() > .5:
+		e.look_at(face, Vector3.UP if absf(axis.y)<.999 else Vector3.RIGHT)
+	invalidate_target_cache()
 	return e
 
 ## Spawn a formation. The leader appears immediately; the rest trickle in one
@@ -617,9 +656,11 @@ var _streak_t := -99.0
 
 func on_kill(victim: Node, killer: Node) -> void:
 	invalidate_target_cache()
+	if over: return
 	if "team" in victim and victim.team == Combatant.TEAM_HOSTILE:
 		if killer == player or (killer != null and is_instance_valid(killer) and killer is Node and (killer as Node).is_in_group("player")):
 			kills += 1
+			if _track: _track.confirm()
 			score += victim.score_value if "score_value" in victim else 100
 			# kill streak bonus: chained kills within 8 s
 			if mission_time - _streak_t < 8.0:
@@ -644,32 +685,15 @@ func note_shot(_weapon_id: String, _projectiles: int) -> void:
 		player.fcs.note_shot(1)
 
 func on_subsystem_destroyed(ship: Node, sub) -> void:
-	hud.kill_feed("%s — %s destroyed" % [ship.display_name, sub.display_name])
+	invalidate_target_cache()
+	if over: return
+	hud.kill_feed("%s   /   %s destroyed" % [ship.cap_id.capitalize(), sub.display_name])
 	var attacker: Node = sub.last_attacker if "last_attacker" in sub else null
 	if "team" in ship and ship.team == Combatant.TEAM_HOSTILE \
 			and is_instance_valid(attacker) and attacker.is_in_group("player"):
 		score += 150
 
 # =================================================================== UI OVERLAYS
-func _title_card() -> void:
-	var cc := CenterContainer.new()
-	cc.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	cc.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	var vb := VBoxContainer.new()
-	vb.alignment = BoxContainer.ALIGNMENT_CENTER
-	var t := Styles.label(mdef.title, 44, Styles.CYAN, true)
-	t.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	var m := Styles.label(mdef.mode.to_upper(), 16, Styles.DIM, true)
-	m.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	vb.add_child(t)
-	vb.add_child(m)
-	cc.add_child(vb)
-	overlay_layer.add_child(cc)
-	var tw := create_tween()
-	tw.tween_interval(2.6)
-	tw.tween_property(cc, "modulate:a", 0.0, 0.8)
-	tw.tween_callback(cc.queue_free)
-
 func open_pause_menu() -> void:
 	if over or _pause_panel != null:
 		return
@@ -684,6 +708,9 @@ func open_pause_menu() -> void:
 	overlay_layer.add_child(_pause_panel)
 
 func close_pause_menu() -> void:
+	if over:
+		if _debrief_panel: Game.goto_menu()
+		return
 	# Esc while in photo mode exits photo mode instead of unpausing blindly
 	if _pause_panel == null and cam_rig and cam_rig.mode == CameraRig.Mode.PHOTO:
 		cam_rig.toggle_photo()
@@ -767,6 +794,11 @@ func mission_failed(reason := "") -> void:
 ## will appear on the debrief, so the player always knows what is happening.
 func _flight_recorder_uplink(win: bool, note: String) -> void:
 	var s := _stats_dict()
+	_final_stats = s.duplicate()
+	_closing_note = note
+	hud.show_tacmap = false
+	hud.hide()
+	if is_instance_valid(player): player.set_physics_process(false)
 	SceneFlow.begin({
 		"kind": "uplink",
 		"eyebrow": "FLIGHT RECORDER  //  SECURE UPLINK",
@@ -798,52 +830,23 @@ func _stats_dict() -> Dictionary:
 
 func _show_debrief(win: bool) -> void:
 	release_mouse()
-	var s := _stats_dict()
-	var root := Control.new()
-	root.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	root.process_mode = Node.PROCESS_MODE_ALWAYS
-	var dim := ColorRect.new()
-	dim.color = Color(0.0, 0.01, 0.03, 0.8)
-	dim.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	root.add_child(dim)
-	var cc := CenterContainer.new()
-	cc.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	root.add_child(cc)
-	var panel := PanelContainer.new()
-	panel.add_theme_stylebox_override("panel", Styles.panel(Styles.BG_SOLID))
-	cc.add_child(panel)
-	var vb := VBoxContainer.new()
-	vb.add_theme_constant_override("separation", 10)
-	vb.custom_minimum_size.x = 460
-	panel.add_child(vb)
-	var t := Styles.label("MISSION COMPLETE" if win else "MISSION FAILED", 34,
-		Styles.GREEN if win else Styles.RED, true)
-	t.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	vb.add_child(t)
-	var sub := Styles.label(mdef.title, 15, Styles.DIM, true)
-	sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	vb.add_child(sub)
-	vb.add_child(HSeparator.new())
-	var mins := int(s.time) / 60
-	var secs := int(s.time) % 60
-	for line in [
-		"Score            %d" % s.score,
-		"Kills            %d" % s.kills,
-		"Accuracy         %d%%" % int(s.accuracy * 100.0),
-		"Mission time     %d:%02d" % [mins, secs],
-	]:
-		var l := Styles.label(line, 17)
-		vb.add_child(l)
-	vb.add_child(HSeparator.new())
-	var again := Styles.button("FLY AGAIN" if not win else "REPLAY MISSION", 18)
-	again.pressed.connect(func(): Game.start_mission(mission_id))
-	vb.add_child(again)
-	var menu := Styles.button("MAIN MENU", 18)
-	menu.pressed.connect(func(): Game.goto_menu())
-	vb.add_child(menu)
-	overlay_layer.add_child(root)
-	_debrief_panel = root
-	AudioMgr.ensure_background_music(2.0)
+	# Freeze the final picture once the uplink has finished. The persistent
+	# overlay and SceneFlow continue to handle keyboard, gamepad and mouse.
+	get_tree().paused = true
+	var final := _final_stats.duplicate()
+	final.merge({"id":mission_id,"title":mdef.title,"ship":ShipDB.SHIPS[Game.save.selected_ship].label,
+		"note":_closing_note})
+	_debrief_panel = _track
+	_track.show()
+	_track.present(final)
+	if _autotest or _quit_after>0.:
+		print("[DEBRIEF] ",JSON.stringify(final))
+	if _autotest and _quit_after>0.:
+		if _shot_dir != "":
+			await RenderingServer.frame_post_draw
+			_grab_shot()
+		_quit_harness_cleanly(.55)
+	AudioMgr.ensure_background_music(2.0,"combat")
 	AudioMgr.play_ui("mission_win" if win else "mission_fail")
 
 # =================================================================== DIRECTOR
@@ -960,12 +963,16 @@ func _dir_patrol() -> void:
 			hud.comms("COMMAND", "Belt is clean. The Guild owes you a drink.")
 			mission_complete()
 
-func _spawn_convoy() -> void:
+func _spawn_convoy(rendezvous := Vector3.ZERO) -> void:
+	# The campaign convoy joins the pilot at the scout encounter. The separate
+	# escort sortie still begins at the original gate and follows its full route.
 	for i in 3:
-		var h := spawn_enemy("mauler", Vector3(-200 + i * 120, -30 + i * 25, 600 + i * 180), Combatant.TEAM_FRIEND)
+		var h := spawn_enemy("mauler", rendezvous + Vector3(-200 + i * 120, -30 + i * 25, 600 + i * 180), Combatant.TEAM_FRIEND)
 		h.display_name = "Ore Hauler %d" % (i + 1)
+		h.civilian = true
 		h.score_value = 0
-		h.patrol_center = Vector3(0, 0, -5200)
+		h.patrol_center = Vector3(h.position.x,h.position.y,minf(-5200.,rendezvous.z-2650.))
+		h.look_at(h.patrol_center,Vector3.UP)
 		h.state = EnemyShip.S.PATROL
 		h.edef = h.edef.duplicate()
 		h.edef.speed = 46.0
@@ -979,7 +986,6 @@ func _dir_convoy(_delta: float) -> void:
 		if is_instance_valid(h) and h.alive:
 			_haulers_alive += 1
 			lead_pos = h.global_position
-			h.patrol_center = Vector3(0, 0, -5200)
 	if _haulers_alive == 0:
 		mission_failed("All haulers lost. The ore is stardust.")
 		return
@@ -1014,6 +1020,7 @@ func _dir_station() -> void:
 			func(e: EnemyShip, lead: EnemyShip):
 				if e.eid == "mauler":
 					e.target = _carrier
+					e.state = EnemyShip.S.PURSUE
 				else:
 					e.escort = lead)
 		hud.set_objective("Defend the Solace", "Bomber wave %d of 4" % _wave_no)
@@ -1035,6 +1042,14 @@ func _dir_capital_strike() -> void:
 func _dir_fleet_action(_delta: float) -> void:
 	if _leviathan == null or not is_instance_valid(_leviathan) or not _leviathan.alive:
 		mission_failed("The Leviathan is gone. Eleven thousand hands with her.")
+		return
+	# A well-placed early reactor shot or a hull kill also ends the fight.
+	# Never keep a dead target's engine or launcher on the objective board.
+	if stage in [1,2,3] and (not is_instance_valid(_sovereign) or not _sovereign.alive):
+		_advance(4)
+		score += 3000
+		hud.comms("LEVIATHAN ACTUAL", "Sovereign is breaking up. Deck's yours whenever you want it, Vanguard.")
+		mission_complete()
 		return
 	match stage:
 		0:
@@ -1068,12 +1083,6 @@ func _dir_fleet_action(_delta: float) -> void:
 				_advance(3)
 				hud.comms("LEVIATHAN ACTUAL", "Spinal gun is cold. Finish her — reactor, underside, aft of centre.")
 				hud.set_objective("DESTROY THE REACTOR", "Ventral hull, aft of amidships")
-		3:
-			if _sovereign == null or not is_instance_valid(_sovereign) or not _sovereign.alive:
-				_advance(4)
-				score += 3000
-				hud.comms("LEVIATHAN ACTUAL", "Sovereign is breaking up. Deck's yours whenever you want it, Vanguard.")
-				mission_complete()
 
 func _dir_survival() -> void:
 	if _spawn_cd <= 0.0 and hostile_fighters_alive() == 0:
@@ -1164,6 +1173,11 @@ func _dir_training() -> void:
 
 # ------------------------------------------------------------------- main op
 func _dir_main(delta: float) -> void:
+	if stage >= 6 and stage <= 9 and (not is_instance_valid(_bastion) or not _bastion.alive):
+		_advance(10)
+		hud.comms("SOLACE ACTUAL", "Bastion is breaking apart! Burn for the extraction point now!")
+		hud.set_objective("Escape the blast", "Reach the extraction marker", Vector3(0, 400, -6500))
+		return
 	match stage:
 		0: # transit the belt
 			hud.set_objective("Cross the asteroid belt", "Follow the nav marker", Vector3(0, 0, -3800))
@@ -1175,10 +1189,10 @@ func _dir_main(delta: float) -> void:
 		1: # scouts
 			if stage_t > 4.0 and hostile_fighters_alive() == 0:
 				_advance(2)
-				_spawn_convoy()
+				_spawn_convoy(player.global_position)
 				_wave_no = 0
 				_spawn_cd = 6.0
-				hud.comms("HAULER LEAD", "Escort, our torpedo re-supply is crossing your position.")
+				hud.comms("HAULER LEAD", "Escort, we have your ammunition. Hold off two raids while we transfer it.")
 				hud.set_objective("Protect the supply haulers", "Two raids expected")
 		2: # convoy micro-defence
 			var alive := 0
@@ -1190,6 +1204,8 @@ func _dir_main(delta: float) -> void:
 			if alive == 0:
 				mission_failed("The supply haulers are gone — no torpedoes, no strike.")
 				return
+			hud.set_objective("Protect the haulers (%d/3)"%alive,
+				"Supply run   /   Raid %d of 2"%maxi(1,_wave_no),lead)
 			if _wave_no < 2 and _spawn_cd <= 0.0:
 				_wave_no += 1
 				_spawn_cd = 40.0
@@ -1198,9 +1214,12 @@ func _dir_main(delta: float) -> void:
 				hud.comms("COMMAND", "Raiders vectoring on the haulers!")
 			if _wave_no >= 2 and hostile_fighters_alive() == 0 and stage_t > 30.0:
 				_advance(3)
+				player.resupply(1., maxi(player.sdef.missile_cap,player.sdef.cm_count), 0.)
+				AudioMgr.play_ui("hv_resupply",-6.)
+				hud.comms("HAULER LEAD","Transfer complete. Guns, ordnance and countermeasures topped up.")
 				spawn_wave(["stinger", "stinger", "stinger", "stinger"], player.global_position + Vector3(0, -200, -2000), 700.0)
 				hud.comms("COMMAND", "AMBUSH! Missile fighters, all quadrants — flares ready!")
-				hud.set_objective("Survive the missile ambush", "G for flares • keep moving")
+				hud.set_objective("Survive the missile ambush", "%s for flares • keep moving" % Game.action_hint("countermeasure"))
 		3: # ambush
 			if stage_t > 5.0 and hostile_fighters_alive() == 0:
 				_advance(4)
@@ -1228,15 +1247,15 @@ func _dir_main(delta: float) -> void:
 		6: # approach
 			if player.global_position.z < -10200.0:
 				_advance(7)
-				hud.comms("COMMAND", "In range. Generators first — the core is invulnerable until they're down.")
-				hud.set_objective("Destroy the 4 shield generators", "Blue domes on the ring")
+				hud.comms("COMMAND", "In range. Hit the generators to stop the core shield from recharging.")
+				hud.set_objective("Destroy the shield generators", "Four domes on the ring")
 				_spawn_cd = 20.0
 		7: # shields
 			_reinforce(delta, 3)
 			if _bastion and _bastion.subs_alive("shieldgen") == 0:
 				_advance(8)
 				hud.comms("COMMAND", "Shield collapse confirmed! Radar mast and missile batteries next.")
-				hud.set_objective("Destroy radar + missile launchers", "Optional: the hangar stops reinforcements")
+				hud.set_objective("Destroy radar and missile launchers", "Destroy the hangar to stop reinforcements")
 		8: # subsystems
 			_reinforce(delta, 3)
 			if _bastion and _bastion.subs_alive("radar") == 0 and _bastion.subs_alive("launcher") == 0:
@@ -1245,10 +1264,6 @@ func _dir_main(delta: float) -> void:
 				hud.set_objective("DESTROY THE REACTOR", "Underside of the core sphere")
 		9: # reactor
 			_reinforce(delta, 2)
-			if _bastion and _bastion.reactor and not _bastion.reactor.alive:
-				_advance(10)
-				hud.comms("SOLACE ACTUAL", "Reactor cascade! Vanguard, burn for the extraction point NOW!")
-				hud.set_objective("ESCAPE THE BLAST", "Reach the extraction marker!", Vector3(0, 400, -6500))
 		10: # escape
 			if player.global_position.distance_to(Vector3(0, 400, -6500)) < 350.0 or stage_t > 60.0:
 				_advance(11)

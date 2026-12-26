@@ -122,6 +122,7 @@ func _load_model() -> void:
 		var inst := scn.instantiate()
 		model_root.add_child(inst)
 		aabb = _tint_and_measure(inst)
+		CombatCrew.seat(inst,ship_id)
 	model_aabb = aabb
 	# collision approximated with 3 boxes (body + wings)
 	var cs := CollisionShape3D.new()
@@ -135,7 +136,7 @@ func _load_model() -> void:
 	cs2.shape = box2
 	cs2.position.z = aabb.position.z + aabb.size.z * 0.6
 	add_child(cs2)
-	_add_thrusters(aabb)
+	_add_thrusters()
 
 func _tint_and_measure(inst: Node) -> AABB:
 	# hero ship: strongest procedural detail budget in the game
@@ -143,7 +144,7 @@ func _tint_and_measure(inst: Node) -> AABB:
 		"authored": bool(sdef.get("authored", false)),
 		"paint": loadout.paint,
 		"glow": loadout.glow,
-		"plate_scale": 0.78,
+		"plate_scale": 0.78, "panel_detail": .115, "seam_depth": .05,
 		"wear": 0.42,
 		"grime": 0.34,
 		"bolts": 0.7,
@@ -153,21 +154,22 @@ func _tint_and_measure(inst: Node) -> AABB:
 		"rim_strength": 1.0,
 	})
 
-func _add_thrusters(aabb: AABB) -> void:
-	var rear_z := aabb.position.z + aabb.size.z - 0.4
+func _add_thrusters() -> void:
+	# Measured throat Z and clear radius. Antennas and tail fins can extend
+	# far beyond the exit plane on a swept or multi-engine airframe.
+	var aperture: Vector2 = sdef.nozzle
+	var rear_z := aperture.x
 	var offs: Array = sdef.get("thrusters", [Vector3(0.8, 0, 0), Vector3(-0.8, 0, 0)])
 	var glow: Color = loadout.glow
-	var rad: float = clampf(aabb.size.x * 0.09, 0.28, 0.75)
-	# heat haze is a screen-sampling pass, so only the ship the camera is welded
-	# to gets it, and only where there is budget for it
+	var rad := aperture.y
 	var haze: bool = int(Game.settings.preset) >= 2
 	for o in offs:
-		var plume := ExhaustPlume.create(self, Vector3(o.x, o.y, rear_z), glow, rad, 5.2)
+		var plume := ExhaustPlume.create(self, Vector3(o.x, o.y, rear_z), glow, rad, 3.1 + rad * 5.1)
 		if haze:
 			plume.enable_haze()
 		_plumes.append(plume)
 		# sleek ribbon "jet stripe" behind each engine
-		_trails.append(EngineTrail.attach(battle, plume, glow, 0.42, self))
+		_trails.append(EngineTrail.attach(battle, plume, glow, rad * 1.08, self))
 
 func _setup_weapons() -> void:
 	weapons = WeaponSystem.new()
@@ -459,7 +461,9 @@ func consume_fire_cost(e: float, h: float) -> bool:
 
 # ============================================================= TARGETING
 func cycle_target() -> void:
-	var hostiles: Array = battle.hostile_targets()
+	# Never sort Battle's shared cache or read transforms on a freed subsystem.
+	var hostiles: Array = battle.hostile_targets().filter(func(n):
+		return is_instance_valid(n) and (not "alive" in n or n.alive))
 	if hostiles.is_empty():
 		set_target(null)
 		return
@@ -474,6 +478,7 @@ func target_under_crosshair() -> void:
 	var best: Node3D = null
 	var best_ang := deg_to_rad(10.0)
 	for h in battle.hostile_targets():
+		if not is_instance_valid(h) or ("alive" in h and not h.alive): continue
 		var to: Vector3 = h.global_position - global_position
 		if to.length() > 4000.0:
 			continue

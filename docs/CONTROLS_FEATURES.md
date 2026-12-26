@@ -1,72 +1,59 @@
-# Helion Vanguard — Tested Controls & Features Report
+# Flight guide · Planetfall 2.0.0
 
-Testing method: headless boots of every mission (script-error sweep),
-windowed live runs with screenshot verification, and long `--autotest`
-combat-bot soak runs (the bot flies, aims with the real lead solver, fires
-guns/missiles and pops flares through the actual input actions).
+**Settings → Controls** shows the active bindings. The same buttons serve different roles in combat, exploration and the camera. On a controller the prompts follow the latest input device. We exercised the controls with simulated Godot gamepad events. Physical controller hardware was not tested.
 
-## Controls (default bindings) — status
+## Explore planets
 
-| Control | Binding | Status |
-|---|---|---|
-| Aim (pitch/yaw) | Mouse / trackpad, captured in battle | ✅ verified (bot + live) |
-| Thrust / brake | W / S | ✅ verified |
-| Strafe | A / D | ✅ verified |
-| Roll | Q / E | ✅ verified |
-| Vertical | Space / LCtrl | ✅ verified |
-| Boost | LShift | ✅ verified (energy drain + FOV kick + audio) |
-| Primary fire | LMB | ✅ verified (tracers, heat, energy, hits) |
-| Missile | RMB | ✅ verified (lock ring, launch, PN guidance) |
-| Cycle target / crosshair target | R / T | ✅ verified |
-| Match velocity | X | ✅ implemented, exercised in live run |
-| Countermeasures | G | ✅ verified (flares spoof seekers) |
-| Weapon group | V | ✅ verified (A / B / linked) |
-| Camera cycle | C | ✅ verified (chase/cockpit/orbit/cinematic) |
-| Tactical map | B | ✅ verified |
-| Flight assist toggle | M | ✅ implemented |
-| Photo mode | P | ✅ implemented (pauses world, free-fly) |
-| Pause | Esc | ✅ verified incl. unpause while tree paused |
-| Gamepad | sticks/triggers/buttons | ✅ mapped (not hardware-tested — no pad on build machine) |
-| Full remapping | Settings → Controls | ✅ implemented, persists |
+Choose a destination, spacecraft, time, weather and camera style. **Begin descent** engages guidance. **Enter orbit** gives you manual flight. **F1** brings up the flight guide. Use the [world guide](WORLDS.md) for the survey sequence, cove route and performance settings.
 
-## Mouse capture & fullscreen (macOS-specific care)
+| Default | Operation |
+| --- | --- |
+| W / S, A / D | Thrust or back up, strafe |
+| Space / Ctrl | Rise or descend. Swim up or dive in deep water |
+| Mouse, C | Steer or look around, change camera |
+| N | Start a guided descent or launch after boarding |
+| G / M | Landing gear and flight assist |
+| X | Cancel guidance and brake |
+| B / J | Select a planet, then start a transfer while in orbit |
+| K | Dock at Meridian or depart from its deck |
+| H | Leave the pilot seat when safe |
+| F | Use the airlock, board at the ramp, sit down or retrieve a tethered pilot |
+| B on foot | Cycle the available markers |
+| R on foot | Scan a surface, operate a terminal or recover an underwater recording |
+| L / V | Suit lamp and local weather cycle |
+| F2 | Show or hide instruments |
+| Tab | Journal, discoveries and album |
 
-- Mouse is captured **only during active flight**; released automatically on
-  pause, debrief, menus, and on application focus loss (which also
-  auto-pauses). Clicking the window recaptures.
-- Esc never leaves you stuck: it exits photo mode → closes tactical map →
-  toggles the pause menu, in that priority.
-- Fullscreen/windowed switch applies live from Settings → Video and
-  persists; windowed mode offers 720p–1440p sizes and re-centres the window.
-- UI scales with the window (canvas-items stretch, 1920×1080 design space),
-  so HUD/menus stay readable at Retina 5K and small windows alike.
+![Tycho cabin in the survey ship](evidence/planetfall/cabin.jpg)
 
-## Features verified in test runs
+A fast atmospheric descent increases thermal load. Watch the hull readout and use **X** to cancel and slow down. The local atmosphere, winds and gravity depend on the world. Selene has no atmosphere. When walking aft, let the hatch deploy before stepping onto the ramp.
 
-- Mission flow: title card → objectives → radio comms → staged director →
-  victory/failure debrief with score, kills, accuracy, time.
-- Instant Action reaches combat in < 10 s from click.
-- Enemy AI: pursuit, attack runs, break-off, evasion under fire, flare use,
-  missile shots, asteroid avoidance, attack-token group coordination,
-  retreat when crippled — observed in soak runs.
-- Capitals: corvette with destructible engine pods + turrets; Bastion base
-  with shield-generator gating, radar/launcher/hangar/command subsystems and
-  reactor kill; staged death explosions.
-- Shields are directional (front/rear), regenerate after delay; armor uses
-  impact angle + weapon penetration; ricochet-style damage reduction.
-- 8 primary weapons, 5 missile types, flares; heat/overheat and energy
-  systems; ammo for ballistic guns.
-- Radar disc with elevation ticks + fullscreen tactical map; off-screen
-  arrows; mathematical lead indicator (quadratic intercept solver, refined
-  with target acceleration estimate).
-- Environments: procedural nebula sky, planets/moons, sun with halo,
-  1300–2000-rock asteroid belts (MultiMesh chunks + physics pool).
-- Audio: 40 synthesised SFX plus a six-track randomized MP3 playlist; engine
-  loop follows throttle; bus mixer (Master/Music/SFX/UI) with sliders.
-- Background music can be enabled or disabled directly from the first menu;
-  enabled tracks use a no-immediate-repeat shuffle bag and crossfade between
-  songs during menu, mission and debrief flow.
-- Settings persist across launches (`user://settings.cfg` in
-  `~/Library/Application Support/HelionVanguard/`).
-- Save/progression: mission best scores and per-ship loadouts; all six flyable
-  ships are unlocked immediately for both new and existing profiles.
+## Photography
+
+In exploration press **F3** to frame the ship or astronaut. Drag to orbit, use the wheel or **+ / −** to adjust the lens and **[ / ]** to change distance. Press **1**, **2** or **3** for the full suit, upper body or visor on foot. **U** controls focus. **T** follows wildlife when available. **P** takes the photograph. **Esc** returns to the previous view.
+
+In combat **P** freezes the world and enables free flight. **Enter** or the gamepad accept button saves the shot. Use **P** or **Esc** to leave the camera. The main menu's **Flight log** opens the photo album and shows your combat record.
+
+## Combat
+
+| Flight or weapon | Default |
+| --- | --- |
+| Pitch and yaw / cockpit head movement | Mouse / hold Alt |
+| Thrust and braking / strafe | W and S / A and D |
+| Roll / move vertically | Q and E / Space and Ctrl |
+| Boost / toggle flight assist | Shift / M |
+| Aim and fire / launch secondary weapon | Left / right mouse button |
+| Cycle hostiles / select under reticle | R / T |
+| Match target velocity / deploy flares | X / G |
+| Weapon group / cycle primary | V / F |
+| Targeting computer / charge lightspeed | K / hold L |
+| Cycle camera / photo mode | C / P |
+| Tactical map / pause | B / Esc |
+
+The tactical map is live. **R** selects the next track, with current mission targets first. **T** changes range. Use the wheel or **+ / −** to zoom. The short line shows three seconds of travel at the current velocity. The vertical tick indicates elevation. An edge chevron marks an off-scale track. Press **B** or **Esc** to return with your selected target.
+
+During **Operation Sunfall**, protect the ammunition convoy through two raids to replenish your stores. At the Bastion, knock out the shield generators, radar and launchers. Destroying the hangar also stops reinforcements. Once the reactor goes, follow the amber extraction marker. **AFT** means the marker is behind the camera.
+
+## Hangar
+
+Choose either the combat or survey version. **V** opens inspection. **1–5** select five viewing positions. Drag or use the right stick to orbit. Zoom with the wheel or **+ / −**. Press **Esc** to return to the loadout.
