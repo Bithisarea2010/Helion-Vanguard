@@ -36,6 +36,7 @@ func start() -> void:
 	Game.rebind_action("exp_route",change)
 	await key(KEY_B)
 	check(world.destination==route,"old key retired after remap")
+	check(Game.action_hint("pursuit")!="Z","new shortcut respects a custom legacy key")
 	await key(KEY_Z)
 	check(world.destination!=route and Game.action_hint("exp_route")=="Z","remap reaches guidance and changes hint")
 	await button(JOY_BUTTON_DPAD_DOWN)
@@ -43,6 +44,34 @@ func start() -> void:
 	Game.reset_bindings()
 	await key(KEY_B)
 	check(world.destination!=route and Game.action_hint("exp_route")=="B","restored route key")
+	world.director.skip()
+	await wait_ticks(185)
+	var patrol: Node = world.patrol
+	check(patrol.wave_live and patrol.guns.has_target(),"pad patrol acquired")
+	if patrol.guns.has_target():
+		var target := patrol.guns.target as Node3D
+		var first := int(patrol.guns.battery.group)
+		var fire := InputEventJoypadButton.new()
+		fire.button_index = JOY_BUTTON_RIGHT_SHOULDER
+		fire.pressed = true
+		Input.parse_input_event(fire)
+		await wait_ticks(3)
+		await button(JOY_BUTTON_X)
+		check(patrol.guns.target!=target and ship.assist,"RB + X advances track without switching assist")
+		await button(JOY_BUTTON_DPAD_UP)
+		check(patrol.guns.battery.group!=first and world.port.leg==MeridianPort.Leg.IDLE,"RB + Up switches guns without docking")
+		await button(JOY_BUTTON_LEFT_SHOULDER)
+		check(not world.navigator.active,"missile chord cannot start transfer")
+		var gear := ship.gear_down
+		await button(JOY_BUTTON_B)
+		check(patrol.guns.flares.size()==3 and gear==ship.gear_down,"countermeasure chord preserves gear")
+		fire = InputEventJoypadButton.new()
+		fire.button_index = JOY_BUTTON_RIGHT_SHOULDER
+		fire.pressed = false
+		Input.parse_input_event(fire)
+		await wait_ticks(3)
+		check(patrol.guns.shots>0 and ship.piloted,"RB fires during patrol")
+	Game.set_enemies(false)
 	await button(JOY_BUTTON_START)
 	check(get_tree().paused and world.pause_panel!=null,"Start opens guide")
 	if render: await capture("pad-guide")

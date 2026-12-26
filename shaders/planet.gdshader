@@ -83,54 +83,119 @@ vec3 rot_y(vec3 p, float a) {
 // Derivatives are wrapped in longitude to avoid a blur along the seam.
 // Latitude is clamped so the poles sample only their own polar cap.
 vec2 wind_uv(vec3 p) {
-	return vec2(.5+prime_meridian+atan(p.x,p.z)/TAU,clamp(.5+asin(clamp(p.y,-1.,1.))/PI,.001,.999));
+	return vec2(.5+prime_meridian+atan(p.x,p.z+.00000001)/TAU,clamp(.5+asin(clamp(p.y,-1.,1.))/PI,.001,.999));
 }
 float pressure_at(vec2 uv, vec2 dx, vec2 dy) {
 	return textureGrad(giant_weather,uv,dx,dy).r;
 }
 
+float jet_offset(float latitude) {
+	float jet = sin(band_freq*latitude+cos(19.*latitude)) + .33*sin(52.*latitude-.7);
+	// A bounded shear keeps the ovals intact in long missions.
+	return (.0018+.0022*sin(TIME*.036))*jet*turbulence;
+}
+
+// Elliptical distance to the largest anticyclones in the shear atlas.
+// The tilt and bend are the same coefficients as tools/giant_weather.cpp.
+// Longitude repeats, including when a storm passes the texture seam.
+float vortex(vec2 uv, vec2 eye, vec2 axes, vec2 bend) {
+	vec2 delta = uv-eye;
+	delta.x -= round(delta.x);
+	vec2 q = delta/axes;
+	q.y += q.x*(bend.x+bend.y*q.x);
+	return dot(q,q);
+}
+
 vec3 cloud_decks(vec3 p, float mu, out float high) {
 	vec3 gas = rot_y(p,TIME*spin);
 	vec2 uv = wind_uv(gas);
+	uv.x += jet_offset(gas.y);
 	vec2 gradx = dFdx(uv);
 	vec2 grady = dFdy(uv);
 	gradx.x -= round(gradx.x);
 	grady.x -= round(grady.x);
-	float jet = sin(band_freq*gas.y+cos(19.*gas.y)) + .33*sin(52.*gas.y-.7);
-	// The phase oscillates so an oval can stretch without being wound up
-	// indefinitely at the back of a long mission.
-	uv.x += (.0018+.0022*sin(TIME*.036))*jet*turbulence;
-	float cloud = pressure_at(uv,gradx,grady);
+	float resolve = 1.-smoothstep(.004,.023,length(gradx)+length(grady));
+	float pressure = pressure_at(uv,gradx,grady);
+	float cloud = pressure;
 	float power = .0;
 	float dark = .0;
+	float relief = .0;
 	float weight = 1.-smoothstep(.2,.48,abs(uv.y-.5));
 	if (weather_detail>=1) {
-		vec2 trail = vec2(uv.x*2.+.075*TIME*spin+.0021*jet,.24+.52*uv.y);
+		// Rising columns bow in the jet. The plume is stretched eastward
+		// but keeps the local storm field's north/south meanders.
+		vec2 trail = vec2(uv.x*2.+.075*TIME*spin, .24+.52*uv.y+.022*(pressure-.5));
 		float plume = pressure_at(trail,gradx*vec2(2.,.52),grady*vec2(2.,.52));
-		cloud += .204*(plume-.5)*weight;
+		cloud += .192*(plume-.5)*weight;
 		power = smoothstep(.49,.81,cloud*.71+plume*.29);
 	}
 	if (weather_detail>=2) {
-		// Finite separation between decks. Shadow displacement grows at
-		// glancing angles and follows the actual direction to the key light.
+		// Sample the sunward face in the same moving coordinates. The
+		// two pressure samples reveal both occlusion and lit shoulders.
 		float sep = .0064/max(.21,mu+.09);
-		vec2 sun = wind_uv(rot_y(normalize(p+ring_sun*sep),TIME*spin));
+		vec3 upper = rot_y(normalize(p+ring_sun*sep),TIME*spin);
+		vec2 sun = wind_uv(upper);
+		sun.x += jet_offset(upper.y);
 		float raised = pressure_at(sun,gradx,grady);
-		dark = weight*smoothstep(.03,.31,raised-cloud);
+		dark = weight*smoothstep(.017,.218,raised-pressure);
+		relief = weight*smoothstep(.022,.195,pressure-raised);
 		if (weather_detail>=3) {
 			vec2 grain_uv = vec2(uv.x*4.+.191*TIME*spin, .42+(uv.y-.38)*1.46);
 			float fine = pressure_at(grain_uv,gradx*vec2(4.,1.46),grady*vec2(4.,1.46));
 			cloud += (fine-.5)*.11*weight;
 			power += .14*weight*smoothstep(.39,.76,fine);
+			if (weather_detail>=4) {
+				vec2 fiber = vec2(uv.x*7.+.237*TIME*spin+.021*cloud,.37+uv.y*1.93+.014*fine);
+				float cirrus = pressure_at(fiber,gradx*vec2(7.,1.93),grady*vec2(7.,1.93));
+				cloud += .073*(cirrus-.5)*weight*resolve;
+			}
 		}
 	}
 	float sediment = smoothstep(.18,.65,cloud);
-	float crystals = smoothstep(.46,.81,cloud+.056*jet);
-	vec3 deep = mix(.56*col_b,1.21*col_a,sediment);
-	vec3 veil = mix(col_a*1.12,col_c,.31+.55*crystals);
+	float crystals = smoothstep(.475,.824,cloud+.041*sin(band_freq*gas.y+cos(19.*gas.y)));
+	vec3 deep = mix(.54*col_b,1.19*col_a,sediment);
+	vec3 veil = mix(col_a*1.11,col_c,.27+.58*crystals);
 	vec3 body = mix(deep,veil,crystals);
-	high = clamp(power*.42+crystals*.54,.0,1.)*cloud_amount;
-	return body * (.84+.33*cloud+.19*power) * (1.-.33*dark);
+	float oval = vortex(uv,vec2(.412,.626),vec2(.058,.044),vec2(-.20238,.03837));
+	oval = min(oval,vortex(uv,vec2(.889,.403),vec2(.0335,.028),vec2(.01591,-.06288)));
+	oval = min(oval,vortex(uv,vec2(.210,.292),vec2(.0305,.038),vec2(.03026,-.06310)));
+	// Warm giants show rust-coloured upwellings. The cold giants carry
+	// blue-green storms under reflective ice walls.
+	float heart = (1.-smoothstep(.103,.97,oval+(pressure-.5)*.57))*resolve;
+	float wall = smoothstep(.12,.47,oval)*(1.-smoothstep(.59,1.4,oval));
+	float cold = smoothstep(-.17,.106,col_a.b-col_a.r);
+	vec3 pigment = mix(vec3(1.09,.529,.411),vec3(.44,.938,1.18),cold);
+	body *= mix(vec3(1.),pigment,heart*.83);
+	body += col_c*wall*resolve*(.038+.117*power);
+	body *= mix(vec3(1.),vec3(.534,.582,.664),dark);
+	high = clamp(power*.38+crystals*.49+.21*relief,.0,1.)*cloud_amount;
+	return body * (.79+.33*cloud+.204*power+.233*relief);
+}
+
+// A spherical slice through scattered impact bowls. Keeping the radius
+// inside its jittered cell avoids cuts at cell edges and at the poles.
+vec2 impact(vec3 p) {
+	vec3 cell = floor(p);
+	float seed = hash13(cell);
+	vec3 center = vec3(seed,hash13(cell+6.21),hash13(cell.yzx+3.01))*.197+.4015;
+	vec3 q = fract(p)-center;
+	float radius = .152+.127*seed;
+	float dist = dot(q,q)/(radius*radius);
+	float floor_depth = 1.-smoothstep(.13,.96,dist);
+	float rim = smoothstep(.59,.978,dist)*(1.-smoothstep(.978,1.69,dist));
+	return vec2(floor_depth,rim);
+}
+
+// Screen derivatives give the local height gradient on the actual curved
+// surface without additional noise evaluations at offset coordinates.
+vec3 relief_normal(vec3 p, float height) {
+	vec3 dx = dFdx(p);
+	vec3 dy = dFdy(p);
+	vec3 east = cross(dy,p);
+	vec3 north = cross(p,dx);
+	float area = dot(dx,east);
+	vec3 slope = (east*dFdx(height)+north*dFdy(height))*sign(area)/max(abs(area),1.e-9);
+	return normalize(p-slope*inversesqrt(1.+.69*dot(slope,slope)));
 }
 
 void vertex() {
@@ -153,30 +218,67 @@ void fragment() {
 	float shininess = 0.0;
 	float land_h = 0.0;
 	float cl = 0.0;
-	if (rocky < 0.5) {
+	float relief_light = 1.;
+	// A configured ocean requires a surface even when the mission omits
+	// the optional rocky flag. Gas giants keep the single atlas path.
+	bool solid = rocky>=.5 || water_level>.001;
+	if (!solid) {
 		base = cloud_decks(p,dot(n,L),cl);
 	} else {
-		// continents, seas and mountain speckle instead of bands
-		land_h = fbm(p * 3.4 + vec3(11.0), 4);
-		float sea = 1.-smoothstep(water_level - 0.02, water_level + 0.02, land_h);
-		base = mix(col_b, col_a, smoothstep(0.35, 0.65, land_h * 1.2));
-		base = mix(base, col_c, pow(fbm(p * 14.0, 2), 3.0));
-		if (water_level > 0.001) {
-			vec3 ocean = mix(col_a * 0.25, col_a * 0.55, smoothstep(0.0, 0.35, land_h));
-			base = mix(base, ocean, sea);
-			shininess = sea;
+		float pixel = max(length(dFdx(p)),length(dFdy(p)));
+		land_h = fbm(p*3.4+vec3(11.),weather_detail==0 ? 3 : 4);
+		float folds = fbm(p*14.,2);
+		land_h += .092*(folds-.375);
+		float height = land_h*.036 + folds*.007;
+		base = mix(col_b,col_a,smoothstep(.25,.65,land_h));
+		if (water_level>.001) {
+			float coast = land_h-water_level;
+			float water = 1.-smoothstep(-.009,.008,coast);
+			float shallows = smoothstep(-.096,.0,coast);
+			vec3 trench = col_a*vec3(.081,.194,.287);
+			vec3 reef = mix(col_a,vec3(.035,.232,.199),.66);
+			vec3 shore = mix(vec3(.073,.139,.047),vec3(.307,.205,.088),folds);
+			vec3 granite = mix(col_b,col_c,.37);
+			base = mix(shore,granite,smoothstep(.071,.274,coast+folds*.057));
+			base = mix(base,mix(trench,reef,shallows),water);
+			shininess = water;
+		} else {
+			vec2 bowls = impact(p*2.37+3.78);
+			vec2 pits = impact(p.yzx*7.61+11.5);
+			height += dot(bowls,vec2(-.034,.015))+dot(pits,vec2(-.009,.004));
+			bowls *= 1.-smoothstep(.054,.22,pixel*2.37);
+			pits *= 1.-smoothstep(.054,.22,pixel*7.61);
+			float hollow = bowls.x+pits.x*.59;
+			float lip = bowls.y+pits.y*.57;
+			base = mix(base,col_c,pow(folds,3.)*.92);
+			base *= max(.36,.837+folds*.44-.38*hollow+.44*lip);
 		}
-		if (ice_caps > 0.001) {
-			cap = smoothstep(0.62, 0.86, abs(p.y) + land_h * 0.12) * ice_caps;
-			base = mix(base, vec3(0.90, 0.94, 0.98), cap);
-			shininess *= 1.0 - cap;
+		vec3 exposed = relief_normal(p,height);
+		float grade = dot(exposed-p,ring_sun)*(1.-smoothstep(.012,.067,pixel));
+		relief_light = mix(clamp(1.+grade*1.31,.27,1.56),1.,shininess);
+		if (ice_caps>.001) {
+			cap = smoothstep(.62,.86,abs(p.y)+land_h*.12+.22*(folds-.38))*ice_caps;
+			base = mix(base,vec3(.84,.923,.98),cap);
+			shininess *= 1.-cap;
 		}
-	}
-
-	// ---------------------------------------------------------------- clouds
-	if (rocky >= .5 && cloud_amount > 0.001) {
-		vec3 cp = rot_y(p, TIME * spin) * 4.2;
-		cl = smoothstep(0.50, 0.78, fbm(cp + vec3(fbm(cp * 0.6, 2) * 1.4), 4)) * cloud_amount;
+		if (cloud_amount>.001) {
+			vec3 cp = rot_y(p,TIME*spin);
+			float cloud;
+			if (rocky<.5) {
+				// Ocean worlds that carry the atmosphere atlas reuse its
+				// wind filaments over independent, broad fronts.
+				float front = fbm(cp*4.74,weather_detail>1 ? 3 : 2);
+				vec2 chart = wind_uv(cp)+vec2(.107,.129)*(front-.43);
+				vec2 dx = dFdx(chart);
+				vec2 dy = dFdy(chart);
+				dx.x -= round(dx.x);
+				dy.x -= round(dy.x);
+				cloud = front*.638 + pressure_at(chart,dx,dy)*.51-.063;
+			} else {
+				cloud = fbm(cp*4.2+vec3(fbm(cp*2.52,2)*1.4),weather_detail==0 ? 2 : 4);
+			}
+			cl = smoothstep(.465,.738,cloud)*cloud_amount;
+		}
 	}
 
 	// ---------------------------------------------------------- day and night
@@ -187,10 +289,12 @@ void fragment() {
 	// warm forward-scattered band right at the terminator
 	float twilight = exp(-pow(abs(ndl+.012)*13.,2.)) * .145;
 
-	vec3 lit = base * sun_color * day;
-	// clouds sit above the surface: they light up and cast a soft shadow down
-	lit = mix(lit, vec3(0.92, 0.94, 0.98) * sun_color * day, cl * 0.85);
-	lit *= 1.0 - cl * 0.25;
+	vec3 lit = base*sun_color*day*relief_light;
+	// The high deck catches the last sunlight past the terminator.
+	float high_day = smoothstep(-.133,.182,ndl)*(.32+.68*sqrt(max(0.,ndl)));
+	vec3 tops = mix(vec3(.825,.885,.99),vec3(.995,.742,.518),1.-smoothstep(-.065,.16,ndl));
+	lit = mix(lit,tops*sun_color*high_day,cl*(solid ? .79 : .57));
+	lit *= 1.-cl*.173;
 	lit += vec3(1.0, 0.55, 0.28) * twilight * (0.35 + cl * 0.5);
 
 	// sun glint off water
@@ -206,10 +310,18 @@ void fragment() {
 	// sphere instead of the flat black hole punched in the sky it used to be
 	float night = 1.0 - day;
 	lit += base * (.064+.082*smoothstep(-.84,.01,ndl)) * night;
-	if (city_lights > 0.001) {
-		float pop = smoothstep(0.55, 0.80, land_h) * (1.0 - shininess) * (1.0 - cap);
-		float grid = smoothstep(0.60, 0.95, fbm(p * 26.0 + vec3(7.0), 2));
-		lit += vec3(1.0, 0.80, 0.45) * pop * grid * night * city_lights * 1.4 * (1.0 - cl * 0.8);
+	if (solid && city_lights > 0.001) {
+		// Harbours and settlement clusters follow the lowland side of
+		// the coast. At distance trade individual lights for district glow.
+		float shore = max(0.,land_h-water_level);
+		float pop = (1.-smoothstep(.052,.227,shore))*(1.-shininess)*(1.-cap);
+		float activity = fbm(p*26.+vec3(7.),2);
+		float grid = smoothstep(.42,.662,activity);
+		float blocks = hash13(floor(p*134.));
+		float focus = 1.-smoothstep(.002,.011,length(fwidth(p)));
+		float windows = mix(.39,.19+1.23*smoothstep(.66,.93,blocks),focus);
+		vec3 sodium = mix(vec3(1.,.51,.163),vec3(.682,.801,1.),smoothstep(.60,.71,activity));
+		lit += sodium*pop*grid*night*city_lights*windows*(1.-cl*.8);
 	}
 
 	// ------------------------------------------------------------- atmosphere

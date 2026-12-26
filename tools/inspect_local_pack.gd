@@ -9,7 +9,7 @@ func _inspect() -> void:
 	var game := root.get_node_or_null("Game")
 	var audio := root.get_node_or_null("AudioMgr")
 	var checks := {
-		"game_version_2_0_0": game != null and game.VERSION == "2.0.0",
+		"game_version_2_0_1": game != null and game.VERSION == "2.0.1",
 		"no_mcp_autoload": root.get_node_or_null("MCPRuntimeServer") == null and str(ProjectSettings.get_setting("autoload/MCPRuntimeServer", "")) == "",
 		"no_addon_directory": not DirAccess.dir_exists_absolute("res://addons/godot_mcp_toolkit"),
 		"no_local_mcp_configuration": not FileAccess.file_exists("res://.mcp.json"),
@@ -20,6 +20,10 @@ func _inspect() -> void:
 		"storm_field": ResourceLoader.exists("res://assets/textures/shear.png"),
 		"cloud_volume": FileAccess.get_file_as_bytes("res://assets/textures/explore/cumulus.hvvol").size() == 96*96*96*4,
 		"cabin_and_survey": ResourceLoader.exists("res://assets/models/explore/tycho_cabin.glb") and ResourceLoader.exists("res://assets/models/explore/vanguard_survey.glb"),
+		"patrol_wing": ResourceLoader.exists("res://scripts/patrol/RaiderWing.gd"),
+		"orbital_combat": ResourceLoader.exists("res://scripts/patrol/FlightPatrol.gd") and ResourceLoader.exists("res://scripts/patrol/FlightGuns.gd"),
+		"flight_hud": ResourceLoader.exists("res://scripts/patrol/CombatDisplay.gd"),
+		"enemy_switch": game != null and game.has_signal("enemies_changed") and game.settings.has("enemies"),
 		"exploration": ResourceLoader.exists("res://scenes/Explore.tscn"),
 		"terrestrial_relief": ResourceLoader.exists("res://assets/textures/explore/elysian_height.res") and ResourceLoader.exists("res://assets/textures/explore/vesper_height.res"),
 		"lunar_relief": ResourceLoader.exists("res://assets/textures/explore/selene_height.res"),

@@ -2,7 +2,7 @@ class_name EnemyShip
 extends Combatant
 ## AI fighter/bomber/drone: state machine with predicted aim, evasion, countermeasures.
 
-enum S { PATROL, PURSUE, ATTACK, BREAK, EVADE, RETREAT, ESCORT }
+enum S { PATROL, PURSUE, ATTACK, BREAK, EVADE, RETREAT, ESCORT, FLANK }
 
 ## Hull shading options for an AI ship. Static and shared so `Battle._prewarm()`
 ## can cache exactly the material signatures a real spawn will ask for — if the
@@ -48,6 +48,11 @@ var formation_index := 0
 var civilian := false
 var _sight_refresh := 0.0
 var _clear_shot := false
+var _blocked_time := 0.
+var _cover_distance := 0.
+var _flank_point := Vector3.ZERO
+var _flank_commit := 0.
+var _flank_cooldown := 0.
 var _pass_time := 0.0
 var _reserve_side := 1.0
 var _acc := 0.65
@@ -142,6 +147,8 @@ func _physics_process(delta: float) -> void:
 	_jink_t -= delta
 	_aim_refresh -= delta
 	_sight_refresh -= delta
+	_flank_commit -= delta
+	_flank_cooldown -= delta
 	_pass_time -= delta
 	_emp_t = maxf(0.0, _emp_t - delta)
 	_retreat_t = maxf(0.0, _retreat_t - delta)
@@ -171,15 +178,24 @@ func _assign(ship: Node3D) -> void:
 	target = ship
 	_aim_refresh = 0.
 	_sight_refresh = 0.
-	if state == S.ATTACK: state = S.PURSUE
+	_blocked_time = 0.
+	if state in [S.ATTACK,S.FLANK]: state = S.PURSUE
 
 func _decide() -> void:
 	if civilian:
 		# The ore convoy is an escort objective. Its haulers stay on their route.
 		state = S.PATROL
 		return
-	if not is_instance_valid(target) or not _trackable(target):
-		_assign(_pick_target())
+	var guarding := is_instance_valid(escort) and _trackable(escort)
+	if not guarding:
+		escort = null
+		if not is_instance_valid(target) or not _trackable(target):
+			_assign(_pick_target())
+		# A wingman whose leader has gone down must not keep chasing an
+		# empty formation slot, even outside the normal patrol radius.
+		if state==S.ESCORT: state = S.PURSUE if target else S.PATROL
+	elif not is_instance_valid(target) or not _trackable(target):
+		_assign(null)
 	if state == S.EVADE or state == S.BREAK:
 		if _state_t > 0.0 or _emp_t > 0.0: return
 		state = S.PURSUE if target else S.PATROL
@@ -191,15 +207,24 @@ func _decide() -> void:
 		_retreat_t = RETREAT_TIME
 		_release_token()
 		return
-	if is_instance_valid(escort) and _trackable(escort):
-		var threat := _pick_target()
-		if threat and escort.global_position.distance_to(threat.global_position) < 1100.0:
-			_assign(threat)
-			if state != S.ATTACK: state = S.PURSUE
-		else:
+	if guarding:
+		var threat := _screen_threat()
+		if not threat:
+			if is_instance_valid(target): _assign(null)
 			_release_token()
 			state = S.ESCORT
 			return
+		_assign(threat)
+		if state not in [S.ATTACK,S.FLANK]: state = S.PURSUE
+	if state==S.FLANK:
+		# A hypothetical clear lane is never permission to fire. Test
+		# again from the flying ship, then request a fresh attack token.
+		if _flank_commit>0.: return
+		if not _has_clear_shot():
+			if _state_t<=0. or global_position.distance_to(_flank_point)<27.:
+				_start_break()
+			return
+		state = S.PURSUE
 	if not target:
 		_release_token()
 		state = S.PATROL
@@ -217,8 +242,47 @@ func _decide() -> void:
 	elif state == S.PURSUE and d < reach and _has_attack_permission():
 		state = S.ATTACK
 		_pass_time = 5.2 + 1.7 * edef.scale
+		_blocked_time = 0.
 		_aim_refresh = 0.
 		_sight_refresh = 0.
+
+func _stealth(contact: Node3D) -> float:
+	if not contact.is_in_group("player") or not "sdef" in contact: return 0.
+	return float(contact.sdef.get("stealth",0.))
+
+func _detected(distance_sq: float, stealth: float) -> bool:
+	var reach := 2600.*(1.-stealth*.62)
+	return stealth<=0. or distance_sq<=reach*reach
+
+func _screen_threat() -> Node3D:
+	# Measure the incoming pass against the protected bomber, not against
+	# the guard. A distant closing fighter can beat a nearby crossing ship
+	# to the bomber. A receding fighter shouldn't drag both escorts away.
+	var contacts: Array = battle.friendly_targets() if team==TEAM_HOSTILE else battle.hostile_targets()
+	var leader_speed: Vector3 = escort.get_velocity() if escort.has_method("get_velocity") else Vector3.ZERO
+	var best: Node3D
+	var cheapest := INF
+	for contact in contacts:
+		if not is_instance_valid(contact) or not _trackable(contact): continue
+		var separation: Vector3 = contact.global_position-escort.global_position
+		var distance := separation.length()
+		if distance>1750.: continue
+		var stealth := _stealth(contact)
+		if not _detected(global_position.distance_squared_to(contact.global_position),stealth): continue
+		var speed: Vector3 = contact.get_velocity() if contact.has_method("get_velocity") else Vector3.ZERO
+		var motion := speed-leader_speed
+		var eta := clampf(-separation.dot(motion)/maxf(1.,motion.length_squared()),0.,3.8)
+		var miss := (separation+motion*eta).length()
+		var holding: bool = contact==target
+		if distance>(1180. if holding else 1030.) and miss>(920. if holding else 790.): continue
+		var cost := (miss+distance*.21+eta*41.)*(1.+stealth*.69)
+		if contact is Combatant and contact.is_capital: cost += 620.
+		if "target" in contact and contact.target==escort: cost -= 185.
+		if holding: cost -= 105.
+		if cost<cheapest:
+			cheapest = cost
+			best = contact
+	return best
 
 func _pick_target() -> Node3D:
 	var candidates: Array = battle.friendly_targets() if team == TEAM_HOSTILE else battle.hostile_targets()
@@ -235,12 +299,9 @@ func _pick_target() -> Node3D:
 			# the scope, shot at less. This is the Specter's whole reason to
 			# exist: it changes how the engagement STARTS rather than how it is
 			# won, which no other stat in the roster does.
-			var st: float = float(c.sdef.get("stealth", 0.0)) if "sdef" in c else 0.0
-			if st > 0.0:
-				var reach := 2600.0 * (1.0 - st * 0.62)
-				if global_position.distance_squared_to(c.global_position) > reach * reach:
-					continue
-				d *= 1.0 + st * 1.7
+			var st := _stealth(c)
+			if not _detected(global_position.distance_squared_to(c.global_position),st): continue
+			d *= 1.0 + st * 1.7
 		if d < best_d:
 			best_d = d
 			best = c
@@ -325,12 +386,22 @@ func _steer_and_fire(delta: float) -> void:
 				desired = (-global_transform.basis.z).rotated(Vector3.UP, delta * 0.15)
 			if not civilian: throttle = 0.45
 		S.ESCORT:
-			if escort and is_instance_valid(escort):
+			if is_instance_valid(escort):
+				# Stagger the pair ahead of the lead's nose. Match its speed
+				# on station instead of repeatedly overshooting the slot.
 				var row := float(1 + floori(formation_index / 2.) % 3)
-				var slot := escort.to_global(Vector3(_reserve_side * 64. * row, 22. * row, 43. * row))
-				var to_s := slot - global_position
-				desired = to_s.normalized() if to_s.length() > 30.0 else -escort.global_transform.basis.z
-				throttle = clampf(to_s.length() / 300.0, 0.3, 1.0)
+				var slot := escort.to_global(Vector3(_reserve_side*(73.+26.*row),24.*row,-80.-21.*row))
+				var pace: Vector3 = escort.get_velocity() if escort.has_method("get_velocity") else Vector3.ZERO
+				var order := (pace+(slot-global_position)*.65).limit_length(edef.speed)
+				desired = order.normalized() if order.length_squared()>4. else -escort.global_basis.z
+				var error := order.length()-linear_velocity.length()
+				throttle = clampf(error/maxf(1.,edef.accel*.64),0.,1.)
+				if error<0.:
+					linear_velocity = linear_velocity.move_toward(linear_velocity.limit_length(order.length()),
+							float(edef.accel)*delta)
+		S.FLANK:
+			desired = global_position.direction_to(_flank_point)
+			throttle = 1.
 		S.PURSUE:
 			if is_instance_valid(target):
 				var to_target := target.global_position - global_position
@@ -341,6 +412,11 @@ func _steer_and_fire(delta: float) -> void:
 				var lateral := side.normalized() * _reserve_side
 				var h := float(formation_index % 5 - 2) * 72.
 				var spacing := lerpf(590., 125., smoothstep(555., 1260., to_target.length()))
+				if is_instance_valid(escort) and target.has_method("get_velocity"):
+					# Cut across the predicted approach on opposite sides.
+					var time_ahead := clampf(to_target.length()/440.,.25,2.4)
+					to_target += target.get_velocity()*time_ahead
+					spacing = minf(spacing,123.)
 				desired = (to_target + lateral * spacing + Vector3.UP * h).normalized()
 				throttle = 1.0
 		S.ATTACK:
@@ -350,9 +426,20 @@ func _steer_and_fire(delta: float) -> void:
 				throttle = clampf(global_position.distance_to(target.global_position) / 500.0, 0.35, 0.95)
 				var ang := (-global_transform.basis.z).angle_to(desired)
 				var d := global_position.distance_to(target.global_position)
-				if _emp_t <= 0. and ang < deg_to_rad(12.) and _has_clear_shot():
-					want_fire = ang < deg_to_rad(4.0 + 8.0 * _acc) and d < ShipDB.weapon(edef.weapon).range
-					_try_missile(d, ang)
+				# A fast interceptor already banking away from a rock still
+				# owes its wingmen the obstructed firing slot.
+				var aligned := ang < deg_to_rad(12.)
+				if _emp_t <= 0. and (aligned or (_blocked_time>0. and ang<PI*.33)):
+					if _has_clear_shot():
+						_blocked_time = 0.
+						if aligned:
+							want_fire = ang < deg_to_rad(4.0 + 8.0 * _acc) and d < ShipDB.weapon(edef.weapon).range
+							_try_missile(d, ang)
+					elif _flank_cooldown<=0. and d>235. and float(edef.speed)>1.:
+						_blocked_time += delta
+						if _blocked_time>.34: _flank()
+				else:
+					_blocked_time = 0.
 		S.BREAK:
 			desired = _break_dir
 			throttle = 1.0
@@ -413,7 +500,45 @@ func _has_clear_shot() -> bool:
 	query.exclude = [get_rid()]
 	var hit := get_world_3d().direct_space_state.intersect_ray(query)
 	_clear_shot = hit.is_empty() or hit.collider == target or target.is_ancestor_of(hit.collider)
+	if not _clear_shot: _cover_distance = global_position.distance_to(hit.position)
 	return _clear_shot
+
+func _flank() -> void:
+	# A sustained obstruction warrants a search for another firing lane.
+	# Cost is bounded by four two-segment probes per blocked attack. One
+	# guard favours port, its partner starboard. Both respect hard cover.
+	_release_token()
+	_blocked_time = 0.
+	_flank_cooldown = 4.5
+	var here := global_position
+	var sight := here.direction_to(target.global_position)
+	var side := sight.cross(Vector3.UP)
+	if side.length_squared()<.001: side = global_basis.x.slide(sight)
+	if side.length_squared()<.001: side = Vector3.RIGHT.slide(sight)
+	side = side.normalized()*_reserve_side
+	var climb := side.cross(sight).normalized()
+	var reach := clampf(here.distance_to(target.global_position)*.27,96.,194.)
+	var advance := sight*clampf(_cover_distance*.38,0.,89.)
+	var space := get_world_3d().direct_space_state
+	var query := PhysicsRayQueryParameters3D.create(here,here+side,1|2|4|8,[get_rid()])
+	for lateral: Vector3 in [side,-side,climb,-climb]:
+		var station := here+advance+lateral*reach
+		query.from = here
+		query.to = station
+		if not space.intersect_ray(query).is_empty(): continue
+		query.from = station
+		query.to = target.global_position
+		var obstruction := space.intersect_ray(query)
+		if obstruction and obstruction.collider!=target and not target.is_ancestor_of(obstruction.collider):
+			continue
+		_flank_point = station
+		_avoid_timer = 0.
+		_flank_commit = .58
+		_state_t = clampf(1.46+reach/float(edef.speed),2.1,4.2)
+		state = S.FLANK
+		return
+	# The wall is too wide. Clear the approach for an unblocked wingman.
+	_start_break()
 
 func _refresh_aim() -> void:
 	if _aim_refresh > 0.0 or target == null:
@@ -464,7 +589,15 @@ func _avoid(desired: Vector3, delta: float) -> Vector3:
 				_avoid_push = Vector3.ZERO
 				return desired
 		if away.dot(motion_dir) < -.85:
-			away = away * .28 + global_basis.x
+			# Steer to the selected side. A fixed starboard bias here
+			# could fight a port flank until the hull hit the obstacle.
+			var tangent := global_basis.x
+			if state==S.FLANK:
+				tangent = desired.slide(away)
+				if tangent.length_squared()<.01: tangent = global_basis.x*_reserve_side
+			elif state==S.ATTACK and _blocked_time>0.:
+				tangent *= _reserve_side
+			away = away * .28 + tangent.normalized()
 		if away.length_squared() < 0.1:
 			away = global_transform.basis.y
 		_avoid_push = away.normalized()

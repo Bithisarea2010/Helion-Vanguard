@@ -48,7 +48,14 @@ uniform float rim_strength : hint_range(0.0, 4.0) = 1.0;
 instance uniform float service_lights : instance_index(1) = 0.0;
 uniform sampler2D finish_map : filter_linear_mipmap_anisotropic, repeat_enable;
 uniform float finish = 0.;
+uniform float lacquer : hint_range(0., 1.) = 0.;
+uniform bool injector = false;
 instance uniform vec4 entry_glow : instance_index(0) = vec4(0.0); // hull-space wind direction and normalised flux
+// Ports are in local metres. Both rows mirror across the centreline.
+// The colour is linear, with the aspect of the exit slot in w.
+instance uniform vec4 drive_a : instance_index(2) = vec4(0.);
+instance uniform vec4 drive_b : instance_index(3) = vec4(0.);
+instance uniform vec4 drive_light : instance_index(4) = vec4(0.);
 uniform float damage : hint_range(0.0, 1.0) = 0.0;   // 0 pristine, 1 wreck
 uniform float detail_fade_start = 90.0;
 uniform float detail_fade_end = 320.0;
@@ -89,6 +96,21 @@ void vertex() {
 	v_ao = mix(1.0, COLOR.r, ao_amount);
 }
 
+// Choose the closest exit on the same side of the hull. The Aegis uses
+// staggered pods, and the heavy airframes pair their engines vertically.
+vec3 nozzle_space(vec3 p) {
+	p.x = abs(p.x);
+	vec4 port = drive_a;
+	if (drive_b.w > 0.) {
+		vec3 a = p - drive_a.xyz;
+		vec3 b = p - drive_b.xyz;
+		if (dot(b,b) < dot(a,a)) port = drive_b;
+	}
+	vec3 q = (p - port.xyz) / max(port.w, .001);
+	q.x /= max(1., drive_light.w);
+	return q;
+}
+
 void fragment() {
 	vec3 albedo = base_color;
 	if (use_albedo_tex) {
@@ -97,6 +119,9 @@ void fragment() {
 	float rough = roughness_amt;
 	float metal = metallic_amt;
 	vec3 emit = emission_color * emission_energy;
+	float coat = lacquer;
+	float coat_blur = .24;
+	float patina = 0.;
 
 	// the fresnel rim must come from the GEOMETRIC normal: taking it after the
 	// seam bump lights up every panel gap and the hull turns into a glowing
@@ -191,14 +216,15 @@ void fragment() {
 		vec2 m = UV/1.72;
 		vec3 grain = texture(finish_map,m).rgb - vec3(.5);
 		vec3 film = texture(finish_map,vec2(-m.y,m.x)*.391+vec2(.195,.831)).rgb - vec3(.5);
-		float material = smoothstep(.72,.99,finish);
-		float tool = mix(grain.g,grain.r,material);
+		float alloy = smoothstep(.72,.99,finish);
+		float tool = mix(grain.g,grain.r,alloy);
 		float scale = proximity*min(1.,finish*1.6);
 		float scored = max(.0,-grain.b*2.0);
 		float pit = smoothstep(.11,.79,scored)*min(1.,wear*2.8+.20)*scale;
 		float shine = smoothstep(.043,.31,grain.b)*scale;
 		float rind = tool*.36+film.g*.50+.18*film.r;
 		float stain = smoothstep(.056,.29,film.g)*scale;
+		patina = film.g + .32 * tool;
 		albedo *= 1.+(.16*rind-.23*stain*grime)*scale;
 		albedo = mix(albedo,vec3(.24,.278,.309),pit*.43);
 		albedo += vec3(.075,.078,.081)*shine;
@@ -216,11 +242,61 @@ void fragment() {
 		float depth = (tool*.00069+film.g*.00113+grain.b*.0024+.00014*weave)*scale;
 		vec3 a = dFdx(VERTEX);
 		vec3 b = dFdy(VERTEX);
+		// Pressure on folded, exposed edges polishes the metal and breaks
+		// the lacquer. Measure convex curvature in metres to avoid a bright
+		// pixel outline. Occluded returns retain their dirt and dull finish.
+		float footprint = dot(a,a) + dot(b,b);
+		float bend = (dot(a,dFdx(geo_n)) + dot(b,dFdy(geo_n))) / max(1.e-9,footprint);
+		float rolled = smoothstep(3.,34.,bend) * smoothstep(.53,.94,v_ao);
+		float contact = (1.-smoothstep(.48,.98,v_ao)) * grime;
+		float abrasion = rolled * smoothstep(-.16,.22,patina - grain.b) * wear * scale;
+		float flake = min(1., abrasion * 1.65 + pit * .74);
+		float salt = contact * (.32 + .68 * stain) * scale;
+		albedo *= 1. - salt * .58;
+		albedo = mix(albedo, vec3(.38,.423,.466), flake * (.54 - .35 * alloy));
+		metal = mix(metal,.84,flake);
+		rough = clamp(rough + salt * .63 - abrasion * .29 + alloy * tool * .14 * scale,.14,.95);
+		coat *= 1. - min(1., flake + salt);
+		coat_blur = clamp(.24 + (.28 * patina + .13 * stain + .16 * pit) * scale,.16,.51);
 		vec3 dx = cross(b,geo_n);
 		vec3 dy = cross(geo_n,a);
 		float det = dot(a,dx);
 		vec3 tilt = (dFdx(depth)*dx+dFdy(depth)*dy)*sign(det)/max(1.e-10,abs(det));
 		NORMAL = normalize(NORMAL-tilt*inversesqrt(1.+6.*dot(tilt,tilt)));
+	}
+
+	// Light the inner vanes from their injector. The radial cut and temper
+	// colour follow the physical bell, including the Specter's flattened slot.
+	// No light nodes, transparency, scene sampling or per-frame CPU updates.
+	if (drive_a.w > 0. && v_obj.z > drive_a.z - 3.2 && dist < 88.) {
+		vec3 q = nozzle_space(v_obj);
+		float r = length(q.xy);
+		float near_drive = (1.-smoothstep(42.,88.,dist)) *
+				(1.-smoothstep(1.39,1.88,r)) * (1.-smoothstep(1.57,2.52,abs(q.z)));
+		float bore = 1.-smoothstep(1.02,1.31,r);
+		if (injector) {
+			// A white centre behind the dark perforated injector grid gives
+			// way to the loadout's saturated colour on the outer anode.
+			float heat = 1.-smoothstep(.15,1.07,r);
+			float pulse = 1. + .024 * sin(TIME * 4.7 + q.z * 2.8 + r * 9.1);
+			vec3 hot = mix(emission_color,vec3(1.),.49*heat*heat);
+			emit = mix(emit,hot * emission_energy * (.68 + .59*heat) * pulse,near_drive);
+		} else if (finish > .01 && near_drive > .001) {
+			// Heat tint runs from bronze to violet to blue on the outer
+			// nozzle jacket. Small surface flaws break up the oxide boundary.
+			float zone = clamp(-.66*q.z + .16*(r-1.) + .29*patina,0.,1.);
+			vec3 oxide = mix(vec3(1.26,.94,.65),vec3(.95,.68,1.08),smoothstep(.05,.46,zone));
+			oxide = mix(oxide,vec3(.50,.73,1.16),smoothstep(.32,.68,zone));
+			float temper = near_drive * smoothstep(.51,.78,metal) * (1.-smoothstep(.64,1.,zone));
+			albedo *= mix(vec3(1.),oxide,temper);
+			rough = max(.16,rough - .062*temper);
+			// Most of the bounced light hits metal that faces the axis.
+			vec3 local_n = normalize(transpose(mat3(VIEW_MATRIX*MODEL_MATRIX)) * geo_n);
+			vec2 inward = vec2(-sign(v_obj.x)*q.x,-q.y) / max(.05,r);
+			float light = .12 + .72*max(0.,dot(local_n.xy,inward)) + .16*max(0.,local_n.z);
+			float return_light = light * bore * near_drive * (.36+.64*v_ao);
+			emit += drive_light.rgb * return_light * (.135+.33*metal) * (1.-damage);
+		}
 	}
 	if (service_lights>.0 && finish>.01) {
 		// Convolve the same finite ceiling fixtures seen in the canopy
@@ -230,12 +306,13 @@ void fragment() {
 		vec3 pt = (INV_VIEW_MATRIX*vec4(VERTEX,1.)).xyz;
 		float t = (12.9-pt.y)/max(ray.y,.001);
 		vec2 box = pt.xz+ray.xz*t;
-		float spread = 1.+rough*rough*.83*t;
+		float polish = mix(rough,coat_blur,coat);
+		float spread = 1.+polish*polish*.83*t;
 		float x = (abs(box.x)-8.8)/spread;
 		float fall = exp(-x*x*1.98)*smoothstep(.08,.38,ray.y);
 		float footprint = 1.-smoothstep(17.,22.+spread,abs(box.y));
 		vec3 dye = mix(vec3(1.,.79,.61),vec3(.59,.78,1.),step(.0,box.x));
-		float F = .048+.48*metal+.47*pow(1.-clamp(dot(NORMAL,VIEW),0.,1.),4.);
+		float F = .048+.48*metal+.14*coat+.47*pow(1.-clamp(dot(NORMAL,VIEW),0.,1.),4.);
 		emit += dye*footprint*fall*F*1.15/max(1.,spread)*(.45+.55*v_ao);
 	}
 
@@ -254,6 +331,8 @@ void fragment() {
 		albedo = mix(albedo, vec3(0.045, 0.035, 0.030), scorch * 0.85);
 		rough = clamp(rough + scorch * 0.4, 0.05, 1.0);
 		metal *= 1.0 - scorch * 0.7;
+		coat *= 1.0 - scorch;
+		if (injector) emit *= 1.-smoothstep(.46,1.,damage);
 		emit += vec3(1.0, 0.30, 0.06) * smoothstep(0.90, 1.0, burn) * damage * 2.6;
 	}
 
@@ -265,6 +344,8 @@ void fragment() {
 	ALBEDO = albedo * (0.72 + 0.28 * v_ao);
 	METALLIC = metal;
 	ROUGHNESS = rough;
+	CLEARCOAT = coat;
+	CLEARCOAT_ROUGHNESS = coat_blur;
 	SPECULAR = 0.5;
 	AO = v_ao;
 	AO_LIGHT_AFFECT = 0.30;

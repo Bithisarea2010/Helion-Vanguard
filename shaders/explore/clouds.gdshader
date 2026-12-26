@@ -24,6 +24,7 @@ vec2 interval(vec3 ro, vec3 rd, float r) {
 	return -k+vec2(-1.,1.)*sqrt(disc);
 }
 float density(vec3 p,float h,vec3 drift,float detail) {
+	if (h<=0. || h>=1. || coverage<=0.) {return 0.;}
 	vec3 sample_p = normalize(p)*3.40+drift;
 	vec4 base = textureLod(cloud_noise,sample_p,0.);
 	float edge = .729 - coverage*.333;
@@ -62,6 +63,9 @@ void fragment() {
 	vec3 drift = vec3(.00052,0.,.00023)*cloud_time;
 	float direct = max(0.,dot(rd,sun_direction));
 	float forward = pow(direct,38.)*.69 + pow(direct,6.)*.20;
+	float aureole = pow(direct,136.)*1.83 + forward*.73;
+	float probe_weight = 1.-smoothstep(.64,.94,distance_scale);
+	float horizon = sqrt(2.*LOW/radius)*.38;
 	float trans = 1.;
 	vec3 radiance = vec3(0.);
 	vec3 tint = mix(vec3(.88,.93,1.0),vec3(1.0,.76,.53),arid);
@@ -72,22 +76,33 @@ void fragment() {
 		float rho = density(p,h,drift,1.-distance_scale);
 		if (rho>.005) {
 			float solar = dot(normalize(p),sun_direction);
-			float day = smoothstep(-.18,.22,solar);
-			float shade = 0.;
-			if (distance_scale < .94) {
-				vec3 q = p+sun_direction*460.;
+			float day = smoothstep(-.18,.19,solar+horizon);
+			// A smooth top-lit approximation meets the full dual sun trace
+			// over the last few kilometres of the orbital view.
+			float near_rho = rho*(1.-h);
+			float shade = near_rho*.92;
+			if (probe_weight > 0.) {
+				vec3 q = p+sun_direction*354.;
 				float qh = (length(q)-radius-LOW)/(HIGH-LOW);
-				shade = density(q,qh,drift,0.)*.86;
-				q += sun_direction*710.;
+				float first = density(q,qh,drift,0.);
+				q += sun_direction*759.;
 				qh = (length(q)-radius-LOW)/(HIGH-LOW);
-				shade += density(q,qh,drift,0.)*.40;
+				float second = density(q,qh,drift,0.);
+				shade = mix(shade,first*.82+second*.46,probe_weight);
+				near_rho = mix(near_rho,first,probe_weight);
 			}
-			float sun = exp(-shade*2.35) * (1.-exp(-rho*16.0)*.39);
-			sun *= .18+.82*smoothstep(-.02,.52,solar);
-			vec3 ambient = mix(vec3(.055,.105,.174),vec3(.265,.33,.442),h)*(.32+.68*day);
-			vec3 light = ambient*tint + sunlight_color*sun*(.97+forward)*(.62+h*.59);
-			// Multiple scattering along the low sun-facing fringe.
-			light += sunlight_color*forward*smoothstep(.04,.77,h)*exp(-shade*2.);
+			// A fall in density towards the sun reveals raised folds.
+			// A softer second bounce reaches the shaded cloud interior.
+			float rim = smoothstep(-.08,.72,rho-near_rho);
+			float vapor = 1.-smoothstep(.06,.48,rho);
+			float visibility = exp(-shade*2.83);
+			float incident = .26+.74*smoothstep(-.076,.47,solar);
+			float diffuse = visibility*(.74+.48*rim)+.121*sqrt(visibility);
+			diffuse *= incident*(1.-vapor*.26);
+			vec3 ambient = mix(vec3(.051,.092,.159),vec3(.236,.312,.437),h)*(.32+.68*day);
+			vec3 light = ambient*tint + sunlight_color*diffuse*(.97+forward)*(.58+h*.62);
+			float fringe = (vapor*.67+rim*.36)*visibility*smoothstep(.02,.38,h);
+			light += sunlight_color*(aureole+.18)*(fringe+forward*visibility*.31);
 			light *= .025+.975*day;
 			light += flash*.75;
 			float a = 1.-exp(-rho*step_len*.0027);
@@ -102,7 +117,7 @@ void fragment() {
 	vec3 haze_color = mix(vec3(.45,.62,.86),vec3(.88,.43,.22),arid);
 	haze_color *= .07+.93*smoothstep(-.18,.25,dot(normalize(eye),sun_direction));
 	float front = smoothstep(.67,.995,coverage)*(1.-smoothstep(1340.,4220.,eye_height));
-	vec3 body = mix(radiance/max(.001,opacity),haze_color,haze*.72);
+	vec3 body = mix(radiance/max(.001,opacity),haze_color,haze*.64);
 	body *= mix(vec3(1.),vec3(.27,.34,.45),front);
 	body += flash*.23;
 	ALBEDO = body;

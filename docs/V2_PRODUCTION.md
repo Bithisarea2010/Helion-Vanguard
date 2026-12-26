@@ -1,4 +1,55 @@
-# Planetfall 2.0.0 · Production record
+# Planetfall 2.0.1 · Unified flight
+
+## How to reproduce the new flight
+
+Choose **Fly → Elysian → Enter orbit** in a Vanguard. With **Enemies** on, the first two contacts approach after the introduction. Hold **Z** to line up, left-click to fire, and right-click with a solid green lock. Toggle **Y** to dismiss the encounter without a bounty. Turn it back on, clear the wing and wait for the next wave. **N** starts the assisted approach and **H** leaves the seat after landing.
+
+[Controls and patrol rules](CONTROLS_FEATURES.md) · [Test commands](BUILD.md) · [Limits](LIMITATIONS.md)
+
+![A Vanguard on Elysian at Cinema detail](evidence/patrol/landing.png)
+
+## Flight and rendering changes
+
+* The new [patrol controller](../scripts/patrol/FlightPatrol.gd) follows the ship across origin shifts. [Flight guns](../scripts/patrol/FlightGuns.gd) use the fleet weapons, missiles, flares and damage receivers. The first two wings can follow the ship into atmosphere. The third encounter pairs escorts with a Kraken or Warden in orbit. The blockade hulls have lighter shields and armour than their fleet counterparts.
+* The title, flight planner and pause guide share one enemy preference. The ten scripted assignments keep their mission directors and separate battlefields. The [deployment probe](../tests/DeploymentProbe.gd) starts from Vesper with a Raptor, checks keyboard confirmation and returns to peaceful orbit with weather, progress and credits intact.
+* Escorts screen approaching bombers. Attackers can yield a blocked lane, flank around cover and reacquire. The cockpit has moving switches, defence warnings and a live scope. The engineering console plots heat and stress. Hull coatings, exhaust, atmospheric light, clouds, foliage, water and ground relief use the selected graphics tier. Fleet environments have storm cells, ice rings, eclipse shading and mineral detail.
+
+## Verification for 2.0.1
+
+Godot 4.7.2 stable, Forward+ on Metal, Apple M1, 8 GB. The 24 headless runs passed **3,096 checks** across the deterministic suites, controller events, continuous flight, both capital encounters and the three-world traversal. Counts include assertions and may vary with harness settings. The gameplay and UI probes used isolated profiles. No physical gamepad was tested.
+
+| Windowed run | Passed | Coverage |
+| --- | ---: | --- |
+| MenuProbe, full audit | 117 | Title and planner switches, controls, navigation, keyboard focus and descent to Selene |
+| QualityProbe | 146 | Ten operations, eight fighter builds, training, scope and HUD |
+| UnifiedFlight | 43 | Two kills, one missile, flares, 100 credits, another wing crossing into atmosphere, touchdown and cabin |
+| BlockadeProbe, Vesper | 18 | Escort and turret targeting, cease-fire, live gunnery, destruction and single payment |
+| DeploymentProbe | 14 | Dispatch, confirm recall by keyboard and recover the flight plan |
+| CabinProbe | 24 | Instruments, moving airlock, spacewalk and return |
+| ExpeditionViews | 7 | Fixed Cinema views with live terrain, atmosphere and vegetation |
+
+The blockade probe begins after two recorded clears. It uses live weapons against intact opponents. It does not establish a full campaign win or a difficulty rating. The 2.0.1 captures in [the patrol gallery](evidence/patrol/) are direct Godot frames.
+
+## Cinema workload
+
+Fixed Elysian views at 1280 × 720, full 3D scale, **Cinema**, day 0.049, 120 rendered frames per view. Frame timing excludes scene preparation and screenshot readback. The first coverage took 44.3 seconds on this run. Use **High** at 85% scale for play on this Mac.
+
+| View | Mean fps | Median frame | 95th percentile | Triangles |
+| --- | ---: | ---: | ---: | ---: |
+| Landed Vanguard | 15.67 | 63.41 ms | 68.96 ms | 6,645,024 |
+| Meadow | 21.13 | 46.59 ms | 51.97 ms | 3,077,430 |
+| Shore | 26.55 | 37.02 ms | 41.47 ms | 1,117,494 |
+| Forest | 20.92 | 47.45 ms | 50.97 ms | 2,962,775 |
+
+The source archive passed all 114 content digests. The ZIP was extracted and compared with the build. Both bundles passed strict signature verification. All 93 packaged resource and configuration checks passed, including the version, patrol code and exclusion of editor tools and optional MP3s.
+
+The extracted release executable passed the guided Elysian descent with a Vanguard at High, 85% scale. It reached orbit at 15.5 km, peaked at 1,350 m/s and 901 K, then landed with 3.40 m of clearance after 28.1 simulated seconds. The first scene took 49.5 seconds to prepare. The OS printed a sandbox extension warning when the app launched from the private temporary directory. The run completed with four captures, a validated flight summary and exit code zero.
+
+---
+
+## Historical production record for Planetfall 2.0.0
+
+The remaining sections describe the earlier build and its original navigation.
 
 **Godot 4.7.2 stable** · Forward+ · Metal · Apple M1 with 8 GB of memory
 

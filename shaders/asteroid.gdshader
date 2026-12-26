@@ -167,19 +167,22 @@ void fragment() {
 			float resolve = 1.-smoothstep(.002,.014,pixel);
 			rock = relief(rock,w,rock_n,lod,resolve);
 		}
-		slab = triplanar(rock,w,lod);
+		// Reduce each material octave to its average before dropping it
+		// at the projected-size threshold on a fast pass.
+		slab = mix(slab,triplanar(rock,w,lod),proximity);
 		gradient = .012*slope(rock,w,lod);
 		if (quality>0 && pixel<.24) {
 			vec3 p = body.yzx/.713+seed.yzx+(slab.bgr-.5)*.009;
 			float gravel_lod = max(0.,log2(footprint/.713));
-			gravel = triplanar(p,w.yzx,gravel_lod);
-			gradient += .017*slope(p,w.yzx,gravel_lod).zxy;
+			float resolve = 1.-smoothstep(.132,.24,pixel);
+			gravel = mix(gravel,triplanar(p,w.yzx,gravel_lod),resolve);
+			gradient += .017*slope(p,w.yzx,gravel_lod).zxy*resolve;
 		}
 		if (quality>1 && grain>.001) {
 			vec3 p = body.zxy/.117+seed;
 			float fines_lod = max(0.,log2(footprint/.117));
-			fines = triplanar(p,w.zxy,fines_lod);
-			gradient += .014*slope(p,w.zxy,fines_lod).yzx;
+			fines = mix(fines,triplanar(p,w.zxy,fines_lod),grain);
+			gradient += .014*slope(p,w.zxy,fines_lod).yzx*grain;
 		}
 	}
 
@@ -195,12 +198,19 @@ void fragment() {
 	// Short subsidiary cracks split off along local block boundaries.
 	float width = max(pixel/size,.0018);
 	float fissure = 0.;
+	float lamina = 0.;
 	if (quality>0 && width<.043 && proximity>.001) {
 		vec3 bedding = normalize(fract(rolls.xyz*vec3(3.76,5.91,2.38)+rolls.wzy*.7)*2.-.999);
 		vec4 fold = triplanar(body/(size*4.6)+seed.zyx,w,4.);
 		float across = dot(body/size,bedding)-.71*(rolls.x-.5);
 		across += .92*(fold.b-.47)+.53*(fold.r-.59);
 		across += .216*(mass.b-.45)+.125*(mass.r-.53)+.029*(slab.b-.48);
+		// Follow the inclination of the parent fault through alternating
+		// compact and friable beds. Keep the relief on the coarse rock.
+		float phase = across*53.+fold.g*2.7+mass.g*1.42;
+		float strength = (1.-smoothstep(.011,.032,width))*(1.-province.y);
+		lamina = (.57*sin(phase)+.28*sin(phase*1.83+slab.a))*strength;
+		gradient += bedding*(cos(phase)*.077*strength);
 		float split = abs(across+.14*(fold.g-.53)+.088*(mass.b-.47)-.019*slab.b);
 		fissure = 1.-smoothstep(.0019,.0095+width,abs(across));
 		float branch = 1.-smoothstep(.0012,.0045+width,split);
@@ -224,6 +234,9 @@ void fragment() {
 	vec3 stone = mix(silicate,iron,ore*.87);
 	stone = mix(stone,vec3(.052,.048,.052),fire*.89);
 	stone *= .66+.57*dust;
+	stone *= 1.+lamina*vec3(.269,.202,.143);
+	float oxidized = ore*smoothstep(.35,.68,cavity)*smoothstep(.49,.79,mass.a+.163*lamina);
+	stone *= mix(vec3(1.),vec3(1.31,.863,.72),oxidized);
 	stone *= .74+.49*brightness;
 	stone *= clamp(.28+1.24*cavity,.42,1.38);
 	stone *= .65+.78*slab.b;
@@ -236,7 +249,11 @@ void fragment() {
 	stone = mix(stone,vec3(.63,.54,.49),silica*.89);
 	vec3 ice = mix(vec3(.061,.164,.206),vec3(.32,.469,.558),dust);
 	ice *= .7+.47*slab.b+.19*gravel.a;
-	ice = mix(ice,vec3(.067,.234,.316),fault*.79);
+	// Freshly split ice has a dark blue center and a pale, crushed lip.
+	float rime = max(0.,fault-deep)*(.51+.49*gravel.a);
+	ice = mix(ice,vec3(.041,.187,.296),fault*.79);
+	ice += vec3(.258,.356,.41)*rime;
+	ice *= 1.+lamina*.169;
 	stone = mix(stone,ice,frost);
 	float heat = fire*deep*max(.64*fissure,smoothstep(.36,.64,.37*slab.b+.63*mass.b));
 	float crystal = province.z;
@@ -247,6 +264,8 @@ void fragment() {
 	habit *= .39+.49*slab.r+.28*gravel.a;
 	habit *= .43+.76*tip+.24*(1.-facing);
 	habit += (.023+.19*tip)*vec3(.86,.95,1.)*smoothstep(.47,.71,gravel.b);
+	float inclusion = smoothstep(.47,.83,gravel.a*.57+slab.a*.43);
+	habit *= mix(vec3(.719,.821,1.08),vec3(1.26,1.19,1.12),inclusion);
 	stone = mix(stone,habit,salt*.94);
 	stone *= mix(1.,.51+.65*tip,province.y);
 	stone += vec3(.09,.086,.073)*glint*(.48+ferrite+quartz+frost);
@@ -264,15 +283,20 @@ void fragment() {
 	float micro = mix(.73,.942,gravel.a);
 	micro -= .39*ferrite + .24*silica + .38*frost + .17*glint;
 	float polished = crystal*(.68+.32*salt);
+	micro += lamina*.087+rime*frost*.19;
 	ROUGHNESS = clamp(mix(micro,.159+.23*gravel.a,polished),.12,.96);
 	METALLIC = clamp(.022+.084*ore+.73*ferrite+.23*glint*(1.-salt),0.,.86);
 	SPECULAR = clamp(.31+.24*salt+.21*frost,.28,.66);
 	AO = clamp(.49+.52*cavity+.21*mass.r-.34*deep,.26,1.);
 	AO_LIGHT_AFFECT = .48;
 	ALBEDO = max(stone*.85,vec3(.004));
-	vec3 lava = mix(vec3(.687,.064,.006),vec3(3.8,.695,.063),heat);
+	// A cooling skin interrupts the hotter core. Reflected amber light
+	// reaches the fractured edges without lifting the whole asteroid.
+	float ember = smoothstep(.34,.72,.56*slab.a+.44*gravel.b);
+	vec3 lava = mix(vec3(.674,.041,.002),vec3(3.87,.869,.092),heat*(.71+.29*ember));
+	vec3 reflected = vec3(.113,.019,.004)*fire*max(0.,fault-deep)*ember;
 	float fresnel = pow(1.-clamp(dot(n,VIEW),0.,1.),4.);
 	vec3 rim = mix(vec3(.036,.054,.087),vec3(.069,.145,.198),frost+salt*.43);
 	EMISSION = stone*(.065+.052*cavity) + rim*fresnel*(.32+.46*cavity);
-	EMISSION += heat*lava+salt*habit*(.043+.22*fresnel+.073*tip);
+	EMISSION += heat*lava+reflected+salt*habit*(.043+.24*fresnel+.073*tip+.083*inclusion);
 }

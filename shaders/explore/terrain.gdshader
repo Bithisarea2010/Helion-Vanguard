@@ -78,8 +78,12 @@ float ground_shadow(vec3 up, float h, float cosine) {
 	float t = sqrt(max(0.0,shell*shell-r*r*(1.0-cosine*cosine))) - r*cosine;
 	vec3 ray = normalize(up*r + sun_direction*t);
 	vec3 p = ray*3.4 + vec3(cloud_time*0.00052,0.0,cloud_time*0.00023);
-	float shadow = smoothstep(0.726-coverage*0.333,0.91-coverage*0.33,textureLod(cloud_noise,p,0.0).r);
-	return 1.0 - 0.46 * shadow * smoothstep(0.0,0.17,cosine);
+	vec4 field = textureLod(cloud_noise,p,0.);
+	// Same erosion channels as the cloud volume. A wide penumbra
+	// represents the fine structure averaged through the column.
+	float shape = field.r+(field.g-.48)*.122+(field.a-.5)*.084;
+	float shadow = smoothstep(-.037,.161,shape-(.729-coverage*.333));
+	return 1.0 - 0.52 * shadow * smoothstep(0.0,0.17,cosine);
 }
 
 // Differentiate the metre-scale elevation field along east and north. The
@@ -103,7 +107,7 @@ vec3 range_normal(vec3 up, float metres, float sun, out float h, out float ao, o
 	vec3 east = vec3(up.y,-up.x,0.) / latitude;
 	vec3 north = cross(east,up);
 	float valley = (n+s+e+w-4.*h) / (span.x + span.y);
-	ao = clamp(0.96 - valley*0.35,0.55,1.);
+	ao = clamp(0.96 - valley*0.51,0.49,1.);
 	shade = 1.;
 	if (quality > 0 && sun > 0.0 && sun < 0.9 && h > -30. && abs(up.z) < .99) {
 		// A short, soft horizon test. Static relief remains legible beyond
@@ -116,9 +120,9 @@ vec3 range_normal(vec3 up, float metres, float sun, out float h, out float ao, o
 			float ray = h + sun*run + run*run*(.5/planet_radius);
 			horizon = max(horizon,(crest-ray)/(26.+.074*run));
 		}
-		shade = 1.-smoothstep(.0,1.15,horizon)*.43*smoothstep(0.,.12,sun);
+		shade = 1.-smoothstep(.0,1.15,horizon)*.56*smoothstep(0.,.12,sun);
 	}
-	return normalize(up-(east*grade.x+north*grade.y)*.86);
+	return normalize(up-(east*grade.x+north*grade.y)*.96);
 }
 
 vec3 continental_tint(float h, vec3 up, float silt, float fold) {
@@ -138,6 +142,8 @@ vec3 continental_tint(float h, vec3 up, float silt, float fold) {
 		land = mix(land,vec3(.112,.060,.041),scree*.81);
 		float silica = 1.-smoothstep(23.,148.,h+disturbance*130.);
 		land = mix(land,vec3(.49,.296,.147),silica*.74);
+		float evaporite = 1.-smoothstep(3.,39.,h+disturbance*69.);
+		land = mix(land,vec3(.617,.467,.302),evaporite*.83);
 		strand = vec3(.61,.49,.30);
 	} else {
 		vec3 woodland = mix(vec3(.009,.038,.019),vec3(.054,.163,.046),smoothstep(.19,.75,silt));
@@ -146,6 +152,11 @@ vec3 continental_tint(float h, vec3 up, float silt, float fold) {
 		float dry = (1.-smoothstep(.05,.29,moist))*smoothstep(10.,23.,temp);
 		land = mix(fells,woodland,smoothstep(.18,.58,moist));
 		land = mix(land,dune,dry);
+		// Damp inland basins keep a darker canopy. The broken gold
+		// margin is narrow at the coast, broad on low river deltas.
+		float delta = 1.-smoothstep(6.,81.,h+disturbance*144.);
+		vec3 lowland = mix(vec3(.189,.146,.043),vec3(.012,.065,.044),moist);
+		land = mix(land,lowland,delta*(1.-dry)*.71);
 		land = mix(land,stone,scree);
 	}
 	return mix(strand,land,smoothstep(0.,arid ? 19. : 8.,h + disturbance*22.));
@@ -204,6 +215,11 @@ void fragment() {
 	float band = h * 0.42 + swale*16.0 + grit*3.0;
 	float band_fade = 1.0 - smoothstep(0.5, 3.5, fwidth(band));
 	float strata = band_fade * (sin(band)*0.044 + sin(band*0.49)*0.072);
+	// Vesper's lava caps follow the same 46 m spacing as the survey
+	// relief. Warp the seams with local erosion. On Elysian this is a
+	// weaker signal on the exposed walls under the alpine snow line.
+	float bed_phase = h*(TAU/46.) + (swale-.5)*2.78 + (grit-.5)*.71;
+	float bed_fade = 1.-smoothstep(.37,2.77,fwidth(bed_phase));
 	float cliff = smoothstep(0.073, 0.30, tilt + 0.30*rough);
 	if (lunar) {
 		cliff = 0.0;
@@ -288,6 +304,22 @@ void fragment() {
 			vec3 rust = mix(vec3(.095,.037,.021),vec3(.401,.141,.049),swale);
 			rock = mix(stone*vec3(1.15,1.08,.94),rust,.41);
 		}
+		float level = sin(bed_phase);
+		float bedding = smoothstep(.16,.91,level+.28*(fault.g-.5));
+		float seam = smoothstep(.23,.94,-level+.24*(fault.a-.5));
+		float exposed = bed_fade*mix(.56,1.,fault.b);
+		if (arid) {
+			vec3 iron = vec3(.34,.077,.028)*(.55+stone.g*2.7);
+			vec3 silica = vec3(.47,.278,.133)*(.46+stone.g*3.1);
+			rock = mix(rock,iron,seam*exposed*.81);
+			rock = mix(rock,silica,bedding*exposed*.72);
+		} else {
+			rock *= mix(vec3(1.),vec3(.73,.782,.824),seam*exposed);
+			rock *= 1.+bedding*exposed*.17;
+		}
+		// Across a hard lip the rock normal faces upwards, rolling
+		// underneath on the other side. The final gradient is tangent.
+		relief += up*((arid ? .29 : .093)*cos(bed_phase)*exposed);
 		base = mix(base,rock * (1.0 + strata + 0.47*rough),cliff*(1.-distant));
 		bump += relief * cliff * 0.92 * (1.-distant);
 	}
@@ -299,7 +331,25 @@ void fragment() {
 		base = mix(base,granite*(1.+bands+rough*.94),distant*smoothstep(.052,.28,tilt+rough*.36));
 	}
 
+	// Dry regolith collects in long shallow drifts. Two wavenumbers
+	// complete whole cycles over the 256 m rebase interval. Suppress
+	// individual crests as their period approaches a screen pixel.
+	float footprint = length(fwidth(local_pos));
+	float loose = arid ? smoothstep(6.,21.,h) : sand*smoothstep(-1.,1.,h);
+	loose *= 1.-smoothstep(.031,.16,tilt);
+	float dune = 0.;
+	if (loose > .001 && metres < 1460.) {
+		vec3 axis = vec3(13.,2.,6.);
+		float wave = dot(local_pos,axis)*(TAU/256.)+swale*11.+grit*1.74;
+		float amplitude = loose*(1.-smoothstep(3.,7.,footprint))*(1.-smoothstep(530.,1460.,metres));
+		dune = amplitude*sin(wave);
+		bump += normalize(axis)*(.104*amplitude*cos(wave));
+		base *= 1.+dune*.16;
+	}
+
 	float soil_ao = 1.0;
+	float pores = .5;
+	float film = 0.;
 	if (detail > 0.0 && cliff < 0.998) {
 		vec3 soil_uv = local_pos * (83.0 / 256.0);
 		vec3 soil = triplanar(ground_albedo,soil_uv,w);
@@ -307,15 +357,30 @@ void fragment() {
 		if (close > 0.0) {
 			soil_bump = slopes(ground_normal,soil_uv,w);
 		}
+		if (quality>0 && close>.0) {
+			vec4 grains = textureLod(cloud_noise,local_pos*.125,0.);
+			float fade = close*(1.-smoothstep(.025,.121,footprint));
+			pores = mix(.5,grains.g*.62+grains.a*.38,fade);
+			soil_bump += (grains.rab-.5)*(.31*fade);
+		}
 		if (lunar) {
 			soil = vec3(dot(soil,vec3(0.23,0.48,0.24))) * vec3(0.94,0.96,1.0);
 		} else if (arid) {
-			soil *= vec3(1.70,1.05,0.78);
+			// Iron-rich dust fills the gaps between paler quartz grains.
+			float quartz = smoothstep(.41,.82,grit*.35+fleck*.36+pores*.29);
+			float grain = dot(soil,vec3(.45,.43,.12));
+			vec3 oxide = mix(vec3(.295,.087,.033),vec3(.59,.319,.127),quartz);
+			soil = mix(soil*vec3(1.71,1.05,.78),oxide*(.48+grain*3.7),.53);
+			soil *= 1.+.22*dune;
 		} else if (meadow > 0.001) {
 			float turf = smoothstep(0.23,0.59,grit*0.72+fleck*0.41+swale*0.25-0.19) * meadow;
 			vec3 moss_uv = local_pos * (121.0 / 256.0);
 			vec3 moss = triplanar(meadow_albedo,moss_uv,w);
-			soil = mix(soil, moss*vec3(0.33,0.52,0.22), turf);
+			float greenery = smoothstep(.31,.67,pores*.49+fleck*.28+grit*.23);
+			vec3 fibre = mix(vec3(.172,.389,.181),vec3(.49,.646,.197),greenery);
+			float shoots = smoothstep(.39,.73,moss.g*1.9+pores*.61);
+			turf = clamp(turf+(shoots-.47)*.34*meadow,0.,1.);
+			soil = mix(soil,moss*fibre,turf);
 			if (close > 0.0 && quality > 0) {
 				soil_bump = mix(soil_bump,slopes(meadow_normal,moss_uv,w),turf);
 			}
@@ -335,7 +400,27 @@ void fragment() {
 				soil_bump = mix(soil_bump,gravel_n,sand*.83);
 			}
 		}
-		soil *= max(0.08,0.75 + rough*0.92 + (fleck-0.5)*0.75);
+		if (loose > .001 && footprint < .17) {
+			vec3 wind = vec3(838.,72.,393.);
+			float phase = dot(local_pos,wind)*(TAU/256.)+grit*11.+fleck*3.;
+			float ripples = loose*(1.-smoothstep(.026,.17,footprint));
+			ripples *= smoothstep(.19,.62,grit*.41+fleck*.59);
+			float pitch = cos(phase);
+			float ridge = sin(phase);
+			// A second harmonic breaks the symmetry of windward and
+			// sheltered slopes. Dust collects on the gentler faces.
+			float shape = ridge+.21*(1.-2.*pitch*pitch);
+			soil *= 1.+ripples*(shape*.23+(pores-.5)*.48);
+			soil_bump = mix(soil_bump,soil_bump*.29+normalize(wind)*(.29*pitch*(1.+.84*ridge)),ripples);
+		}
+		if (wetness>.0 && !lunar) {
+			// Wet pores join into reflective films on flat sheltered soil.
+			float basin = .90-grit*.60-fleck*.29-pores*.33;
+			film = smoothstep(.63,.94,basin+wetness*.48)*(1.-smoothstep(.001,.036,tilt));
+			film *= (1.-cliff)*detail*wetness*(1.-snow);
+			soil_bump *= 1.-film*.88;
+		}
+		soil *= max(0.08,0.75 + rough*0.92 + (fleck-0.5)*0.75 + (pores-.5)*.44);
 		base = mix(base, soil, (1.0-cliff)*detail*0.93);
 		bump += soil_bump * (1.0-cliff)*close*0.79;
 		soil_ao = mix(1.0,clamp(0.65+soil.g*2.7,0.55,1.0),detail);
@@ -360,7 +445,9 @@ void fragment() {
 	NORMAL = normalize(mat3(VIEW_MATRIX)*n);
 	float wet = lunar ? 0.0 : max(wetness, 1.0-smoothstep(0.3,2.1,h+rough));
 	float absorption = wet * clamp(0.64+rough,0.25,1.0);
-	ROUGHNESS = clamp(0.95 - cliff*0.20 + rough*0.16 - absorption*0.71,0.17,1.0);
+	absorption = max(absorption,film);
+	float grain_roughness = clamp(.95-cliff*.20+rough*.16-absorption*.71,.17,1.);
+	ROUGHNESS = mix(grain_roughness,.114,film);
 	float bank_ao = lunar ? 1. : .84+.16*smoothstep(0.,5.,abs(h)+rough);
 	AO = ambient * soil_ao * bank_ao;
 	AO_LIGHT_AFFECT = 0.47;
@@ -368,13 +455,13 @@ void fragment() {
 
 	if (!lunar && haze_strength > 0.0) {
 		float height = max(0.0,length(planet_pos - eye_ray)-planet_radius);
-		float air = (1.0-smoothstep(900.0,8800.0,height)) * exp(-max(h,0.0)*0.0011);
+		float air = (1.0-smoothstep(900.0,8800.0,height)) * exp(-max(h,0.0)*0.0014);
 		float distance_factor = 1.0-exp(-max(metres-54.0,0.0)*0.00019*air*haze_strength);
 		float forward = max(0.0,dot(normalize(eye_ray),sun_direction));
 		float day = smoothstep(-0.15,0.27,sunlight);
 		float dawn = 1.0 - smoothstep(0.03,0.57,sunlight);
 		vec3 radiance = mix(haze_color,vec3(1.0,0.53,0.26),dawn*0.60);
-		radiance += vec3(0.86,0.62,0.35)*pow(forward,8.0)*(0.35+dawn);
+		radiance += vec3(.79,.589,.34)*pow(forward,12.)*(.29+.84*dawn);
 		radiance = mix(vec3(0.018,0.027,0.055),radiance,day);
 		ALBEDO *= 1.0-distance_factor;
 		EMISSION = radiance * distance_factor;

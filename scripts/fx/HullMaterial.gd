@@ -61,11 +61,43 @@ static func apply(root: Node, opts := {}) -> AABB:
 		var ab: AABB = placement * mi.get_aabb()
 		aabb = ab if first else aabb.merge(ab)
 		first = false
+		var injector: BaseMaterial3D
 		for s in mi.mesh.get_surface_count():
 			var src := mi.mesh.surface_get_material(s)
 			if src is BaseMaterial3D:
 				mi.set_surface_override_material(s, _material_for(src as BaseMaterial3D, opts))
+				if src.resource_name.ends_with("_engine") or src.resource_name.ends_with("_engine_core"):
+					injector = src
+		if injector:
+			_bind_drives(mi, injector, opts)
 	return aabb
+
+## The fighter and survey exports bake the entire propulsion kit into one
+## local mesh. Supply its measured apertures once, without cloning shared
+## materials or searching the scene each frame. A port mirrors across X.
+static func _bind_drives(part: MeshInstance3D, injector: BaseMaterial3D, opts: Dictionary) -> void:
+	var key := injector.resource_name.get_slice("_engine", 0)
+	var survey := key.begins_with("expedition")
+	if survey:
+		key = "vanguard" if key == "expedition" else key.trim_prefix("expedition_")
+	if not ShipDB.SHIPS.has(key):
+		return # capital ships and raiders have separate propulsion layouts
+	var ports: Array = []
+	if survey:
+		ports = ExploreShip.DRIVE_PORTS[key]
+	else:
+		var spec: Dictionary = ShipDB.SHIPS[key]
+		# Combat plume origins are 40 cm inside the rolled exit lip.
+		for at: Vector3 in spec.thrusters:
+			if at.x >= 0.0:
+				ports.append(Vector4(at.x, at.y, spec.nozzle.x + 0.4, spec.nozzle.y))
+	var glow: Color = opts.get("glow", injector.emission)
+	var linear := glow.srgb_to_linear()
+	# Both Specters use a wide, shielded slot in place of a circular iris.
+	var aspect := (2.6 if survey else 1.86) if key == "specter" else 1.0
+	part.set_instance_shader_parameter("drive_a", ports[0])
+	part.set_instance_shader_parameter("drive_b", ports[1] if ports.size() > 1 else Vector4.ZERO)
+	part.set_instance_shader_parameter("drive_light", Vector4(linear.r, linear.g, linear.b, aspect))
 
 static func _material_for(src: BaseMaterial3D, opts: Dictionary) -> Material:
 	var name := src.resource_name.to_lower()
@@ -83,30 +115,42 @@ static func _material_for(src: BaseMaterial3D, opts: Dictionary) -> Material:
 		return _glass_material(src, opts)
 
 	# named-slot overrides keep the existing loadout paint/glow behaviour
+	var lacquer := 0.0
 	if name.ends_with("_hull") and not name.ends_with("2_hull"):
 		albedo = opts.get("paint", albedo)
 		# The Blender palette gave painted hull metallic 0.75. Paint is not bare
 		# metal: at that value the diffuse term nearly vanishes, the surface just
 		# mirrors the blue nebula, and the ship's livery colour disappears.
 		metal = 0.30
-		rough = 0.44
-	if name.find("_engine") != -1 or name.find("nav_light") != -1 or emit_e > 0.5:
-		emit_col = opts.get("glow", emit_col) if name.find("_engine") != -1 else emit_col
+		rough = 0.39
+		lacquer = 0.56
+	elif name in ["ceramic", "anv_ceramic", "vex_ceramic", "expedition_porcelain", "expedition_ice", "flight_marks"]:
+		lacquer = 0.25
+	elif name.ends_with("carbon"):
+		lacquer = 0.37
+	var is_injector := name.contains("_engine")
+	if is_injector or name.contains("nav_light") or emit_e > 0.5:
+		if is_injector:
+			emit_col = opts.get("glow", emit_col)
+			# The diffuse glass underneath the discharge follows a repaint too.
+			albedo = emit_col * 0.48
+			albedo.a = 1.0
 		# Blender exported emission strength 30, which blooms into a featureless
 		# white blob; 3.5 still reads as hot without eating the nozzle geometry
 		var trim_e: float = clampf(emit_e, 2.0, 3.5)
-		return _hull_material(albedo, metal, rough, emit_col, trim_e, albedo_tex, opts, true)
+		return _hull_material(albedo, metal, rough, emit_col, trim_e, albedo_tex, opts, true, 0., 0., is_injector)
 	var finish := 0.
 	var fleet := name.begins_with("anv_") or name.begins_with("vex_") or name in ["carbon","titanium","machined_alloy","flight_marks"]
 	if (bool(opts.get("authored",false)) or fleet) and rough>.17 and not name.ends_with("_optics"):
 		finish = 1. if metal>.56 else .68
 		if name.ends_with("carbon"): finish = 1.35
 		elif name.ends_with("gasket"): finish = .21
-	return _hull_material(albedo, metal, rough, emit_col, emit_e, albedo_tex, opts, false, finish)
+	return _hull_material(albedo, metal, rough, emit_col, emit_e, albedo_tex, opts, false, finish, lacquer)
 
 static func _hull_material(albedo: Color, metal: float, rough: float,
 		emit_col: Color, emit_e: float, albedo_tex: Texture2D,
-		opts: Dictionary, is_trim: bool, finish := 0.) -> ShaderMaterial:
+		opts: Dictionary, is_trim: bool, finish := 0., lacquer := 0.,
+		is_injector := false) -> ShaderMaterial:
 	var plate: float = opts.get("plate_scale", 2.6)
 	var wear: float = opts.get("wear", 0.45)
 	var grime: float = opts.get("grime", 0.40)
@@ -126,13 +170,15 @@ static func _hull_material(albedo: Color, metal: float, rough: float,
 		tex_key, plate, wear, grime, stripe.to_html(), stripe_amt, rim.to_html(), rim_s,
 		fade_a, fade_b, 1 if is_trim else 0]
 	key += "|authored=%s|%.2f|%.2f|%.2f" % [bool(opts.get("authored",false)),panel_detail,seam_depth,bolts]
-	key += "|finish="+str(finish)
+	key += "|finish=%s|lacquer=%s|injector=%s" % [finish, lacquer, is_injector]
 	if _cache.has(key):
 		return _cache[key]
 	var m := ShaderMaterial.new()
 	m.shader = load(HULL_SHADER)
 	m.set_shader_parameter("finish_map",FINISH)
 	m.set_shader_parameter("finish",finish)
+	m.set_shader_parameter("lacquer", lacquer)
+	m.set_shader_parameter("injector", is_injector)
 	m.set_shader_parameter("base_color", albedo)
 	m.set_shader_parameter("use_albedo_tex", albedo_tex != null)
 	if albedo_tex:

@@ -141,7 +141,8 @@ float deck(vec3 radial, vec3 dir) {
 	vec3 q = normalize(radial*radius + dir*t);
 	vec3 coord = q*3.4+vec3(cloud_time*.00052,0.,cloud_time*.00023);
 	vec4 pattern = textureLod(cloud_noise,coord,0.);
-	return smoothstep(.65-coverage*.30,.82-coverage*.27,pattern.r+.12*(pattern.g-.5));
+	float shape = pattern.r+(pattern.g-.48)*.122+(pattern.a-.5)*.084;
+	return smoothstep(-.072,.152,shape-(.729-coverage*.333));
 }
 
 vec3 sky_radiance(vec3 r, vec3 up, float day, float amber) {
@@ -515,9 +516,17 @@ void fragment() {
 		}
 		body = mix(body,shallow,littoral);
 		if (shelf>0.) {
-			float bank = 1.-smoothstep(1.,27.+sediment_var*60.,depth);
+			float bank = 1.-smoothstep(1.,max(4.,27.+sediment_var*60.),depth);
 			vec3 chalk = mix(vec3(.108,.34,.264),vec3(.262,.547,.313),arid);
 			body = mix(body,chalk,bank*shelf*.76);
+			// Offshore, dissolved minerals follow the flooded contours.
+			// A second colour front marks the outer shelf even when the
+			// shallowest banks are smaller than a pixel during approach.
+			float alluvium = smoothstep(.31,.76,sandbar.g*.58+sandbar.a*.42);
+			float front = depth+sediment_var*104.;
+			float plume = smoothstep(4.,32.,front)*(1.-smoothstep(38.,143.,front));
+			vec3 silt = mix(vec3(.013,.161,.184),vec3(.071,.354,.237),arid);
+			body = mix(body,silt,plume*shelf*(.126+.45*alluvium));
 			body *= 1.+sediment_var*shelf*.61;
 		}
 		body *= (.065+.935*day) * (.58+.69*sun) * (.78+sea.r*.42);

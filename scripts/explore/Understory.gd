@@ -18,15 +18,18 @@ func tussock(detailed: bool) -> ArrayMesh:
 		var extent := rng.randf_range(.26,.64)*(1.-radius*.51)
 		var bend := out*extent*rng.randf_range(.16,.76)
 		var tip := base+UP*extent+bend
-		var lateral := out.cross(UP)*rng.randf_range(.0075,.0147)
+		# The second U island describes a grass ribbon, preserving the
+		# folded broadleaf coordinates on the first. Keep both LODs in
+		# the same material and shadow pass.
+		var lateral := out.cross(UP)*rng.randf_range(.0064,.0124)
 		var n := (UP*.95+out*.82).normalized()
 		var tone := Color(.045,.127,.039).lerp(Color(.237,.304,.081),rng.randf())
 		if i%7 == 0: tone = Color(.399,.295,.084)
 		var start := points.size()
 		if not detailed:
-			_vertex(base-lateral*1.39,n,tone*.28,0.,Vector2(0,0),LEAF)
-			_vertex(base+lateral*1.39,n,tone*.32,0.,Vector2(1,0),LEAF)
-			_vertex(tip,n+UP,tone*1.38,.338,Vector2(.5,1.),LEAF)
+			_vertex(base-lateral*1.56,n,tone*.28,0.,Vector2(2,0),LEAF)
+			_vertex(base+lateral*1.56,n,tone*.32,0.,Vector2(3,0),LEAF)
+			_vertex(tip,n+UP,tone*1.38,.338,Vector2(2.5,1.),LEAF)
 			_triangle(start,start+1,start+2)
 			continue
 		var twist := rng.randf_range(-1.28,1.52)
@@ -34,15 +37,15 @@ func tussock(detailed: bool) -> ArrayMesh:
 		for j in 3:
 			var t := j*.35
 			var p := base+UP*extent*(t+arch*t*(1.-t))+bend*t*t
-			var across := lateral.rotated(UP,t*twist)*(1.-t*.69)
+			var across := lateral.rotated(UP,t*twist)*(1.-t*.46-t*t*.52)
 			var normal := n.rotated(UP,t*twist*.344)+UP*t*.352
 			for s: int in [-1,1]:
 				var c := tone*(.227+1.23*t+s*.106)
-				_vertex(p+across*s,normal+across.normalized()*.14*s,c,.339*t*t,Vector2(.5+s*.5,t),LEAF)
+				_vertex(p+across*s,normal+across.normalized()*.31*s,c,.339*t*t,Vector2(2.5+s*.5,t),LEAF)
 			if j:
 				var k := points.size()-1
 				_quad(k-3,k-2,k-1,k)
-		_vertex(tip,n+UP,tone*1.42,.352,Vector2(.5,1.),LEAF)
+		_vertex(tip,n+UP,tone*1.42,.352,Vector2(2.5,1.),LEAF)
 		_triangle(start+4,start+5,start+6)
 	if detailed:
 		# Two curled ground leaves bridge the green shoots and last year's thatch.

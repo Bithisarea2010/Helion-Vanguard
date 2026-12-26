@@ -1,4 +1,4 @@
-# Building Helion Vanguard 2.0.0
+# Building Helion Vanguard 2.0.1
 
 ## Run the game
 
@@ -22,13 +22,15 @@ Game saves and photo albums live in the custom `HelionVanguard` user data direct
 
 ```sh
 set -e
-for scene in RegressionSuite ExploreMath CombatModels CombatTactics DirectorProbe FleetGeometry TurretProbe AsteroidProbe GiantProbe AirframePhysics FlightDynamics BerthDynamics TransferTest SuitDynamics OceanProbe ReefGardenProbe WildlifeProbe WeatherPhysics
+for scene in RegressionSuite ExploreMath CombatModels CombatTactics DirectorProbe EscortScreen UnifiedFlight BlockadeProbe ControllerProbe FleetGeometry TurretProbe AsteroidProbe GiantProbe AirframePhysics FlightDynamics BerthDynamics TransferTest SuitDynamics OceanProbe ReefGardenProbe WildlifeProbe WeatherPhysics
 do
   "$GODOT" --headless --path . --fixed-fps 60 "tests/$scene.tscn" -- --defaults --original-score
 done
 "$GODOT" --headless --path . --script res://tools/HullContactBake.gd -- --defaults --verify
 "$GODOT" --headless --path . --script res://tools/TerrainReliefBake.gd -- --defaults --verify
 ```
+
+Use `--warden` after the double dash in BlockadeProbe for the Vesper destroyer. The default tests the Elysian corvette. UnifiedFlight starts peaceful, toggles the encounter, checks weapons, then follows a flight down to the surface. DeploymentProbe needs a graphical window and confirms a keyboard recall back to the original orbit.
 
 All test counts should end in `fail=0`. The source checkout can contain an optional, owner-supplied playlist. `--original-score` selects the same music path as the distributed game. The MP3s and their import settings are omitted by `git archive`. The Mac export also excludes them explicitly.
 
@@ -45,7 +47,7 @@ Use a normal graphical session. The following tests need a real drawable and can
 
 ```sh
 shots="$(mktemp -d)"
-for scene in MenuProbe HangarProbe QualityProbe SortieProbe CampaignProbe PlanetProbe CoveProbe
+for scene in MenuProbe DeploymentProbe UnifiedFlight BlockadeProbe CabinProbe HangarProbe QualityProbe SortieProbe CampaignProbe PlanetProbe CoveProbe
 do
   "$GODOT" --path . --resolution 1280x720 --audio-driver Dummy "tests/$scene.tscn" -- \
     --defaults --windowed --uncapped --original-score --preset=2 --audit \
@@ -53,7 +55,7 @@ do
 done
 ```
 
-`QualityProbe` tests ten combat modes and all eight fighter configurations. `SortieProbe` and `CampaignProbe` inject damage and use controlled mission conditions to cover debrief, replay and campaign transitions. `PlanetProbe` includes walking out of the airlock and returning through the ramp. `CoveProbe` covers the shore, submersion, scans, photographs and return to the pilot station. See the [production record](V2_PRODUCTION.md) for what was measured.
+`QualityProbe` tests ten fleet operations and all eight fighter configurations. `SortieProbe` and `CampaignProbe` inject damage and use controlled mission conditions to cover debrief, replay and campaign transitions. `PlanetProbe` includes walking out of the airlock and returning through the ramp. `CoveProbe` covers the shore, submersion, scans, photographs and return to the pilot station. See the [production record](V2_PRODUCTION.md) for what was measured.
 
 The independent combat bot carries its own clock. Run it without screenshots to profile flight. Adding `--shotdir` intentionally includes periodic image readback stalls.
 
@@ -68,7 +70,7 @@ The release builder requires Python 3, `lipo`, `codesign` and the official Godot
 
 ```sh
 python3 tools/build_local_macos.py --engine "$GODOT" --template /path/to/templates/macos.zip
-APP="$PWD/build/quality-2.0.0/Helion Vanguard.app"
+APP="$PWD/build/quality-2.0.1/Helion Vanguard.app"
 codesign --verify --deep --strict "$APP"
 lipo -archs "$APP/Contents/MacOS/HelionVanguard"
 ```
@@ -94,7 +96,7 @@ Every value in `[PACK]` must be true. The packaged descent must exit successfull
 
 ## Code signing status
 
-The app is locally ad hoc signed. It has no Developer ID signature or Apple notarization. macOS can block a downloaded copy. Check its SHA-256 against the [release](https://github.com/Bithisarea2010/Helion-Vanguard/releases/tag/v2.0.0) before opening it. The source build above is available for machines that restrict downloads. Build and verify in a local directory outside cloud sync to avoid Finder metadata affecting the strict resource envelope.
+The app is locally ad hoc signed. It has no Developer ID signature or Apple notarization. macOS can block a downloaded copy. Check its SHA-256 against the [release](https://github.com/Bithisarea2010/Helion-Vanguard/releases/tag/v2.0.1) before opening it. The source build above is available for machines that restrict downloads. Build and verify in a local directory outside cloud sync to avoid Finder metadata affecting the strict resource envelope.
 
 ## Regenerating assets
 

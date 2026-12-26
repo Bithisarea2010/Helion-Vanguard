@@ -10,16 +10,19 @@ const PAPER := Color("f5fcfe")
 const LIGHT := Color("b0d7e5")
 const GOLD := Color("ffbf64")
 const MINT := Color("9bffd7")
+const WINDOW := 12.0
+const CADENCE := .125
 var world: ExploreWorld
 var atlas: SubViewport
 var screens: Array[MeshInstance3D] = []
 var _delay := 0.
 var _profile := PackedVector2Array()
 var _grid := PackedVector2Array()
-var _from := Vector3.ZERO
+var _survey_site := Vector3.ZERO
 var _terrain_id := ""
 var _high := 0.
 var _low := 0.
+var _telemetry := PackedVector3Array()
 
 func connect_panels(vehicle: ExploreWorld, cabin: Node3D, parent: Node3D) -> void:
 	world = vehicle
@@ -47,14 +50,25 @@ func connect_panels(vehicle: ExploreWorld, cabin: Node3D, parent: Node3D) -> voi
 func refresh(dt: float) -> void:
 	_delay -= dt
 	if _delay > 0. or not world.initialized: return
-	_delay = .125
-	if world.planet.id != _terrain_id or world.ship.position.distance_to(_from)>80. or _profile.is_empty():
+	_delay = CADENCE
+	# The transect is tied to the survey site. Neither ship movement nor a
+	# floating-origin rebase changes the 64 terrain samples on this screen.
+	if world.planet.id != _terrain_id or world.survey_direction != _survey_site or _profile.is_empty():
 		_ground_profile()
+	var flight := world.ship.flight
+	var now := world.elapsed
+	# Stop the trace at a break in observation, e.g. a long EVA. Never
+	# interpolate through a thermal event for which there were no readings.
+	if not _telemetry.is_empty() and now-_telemetry[-1].x>1.:
+		_telemetry.clear()
+	if _telemetry.is_empty() or now-_telemetry[-1].x>=CADENCE*.95:
+		_telemetry.append(Vector3(now,flight.hull_temperature,flight.structural_stress))
+		while now-_telemetry[0].x>WINDOW: _telemetry.remove_at(0)
 	queue_redraw()
 	atlas.render_target_update_mode = SubViewport.UPDATE_ONCE
 
 func _ground_profile() -> void:
-	_from = world.ship.position
+	_survey_site = world.survey_direction
 	_terrain_id = world.planet.id
 	_profile.clear()
 	_grid.clear()
@@ -92,6 +106,29 @@ func _meter(x: float,y: float,frac: float,accent: Color) -> void:
 	for i in 22:
 		draw_rect(Rect2(x+9*i,y,7,18),accent if float(i)/22.<frac else Color("184056"))
 
+func _traces() -> void:
+	var skin := PackedVector2Array()
+	var load_curve := PackedVector2Array()
+	for sample in _telemetry:
+		var x := 336.-310.*(world.elapsed-sample.x)/WINDOW
+		skin.append(Vector2(x,230.-65.*clampf(sample.y/AtmosphericFlightModel.CRITICAL_K,0.,1.)))
+		load_curve.append(Vector2(x,230.-65.*sample.z))
+	draw_rect(Rect2(24,160,314,75),Color("0c2e41"))
+	for i in 7:
+		var x := 26.+i*310./6.
+		draw_line(Vector2(x,161),Vector2(x,232),Color(BLUE,.58),1.3)
+	var caution := 230.-65.*AtmosphericFlightModel.CAUTION_K/AtmosphericFlightModel.CRITICAL_K
+	draw_line(Vector2(24,caution),Vector2(338,caution),Color(GOLD,.47),1.4)
+	if skin.size()>=2:
+		draw_polyline(skin,GOLD,2.7,true)
+		draw_polyline(load_curve,CYAN,2.7,true)
+	if skin.size()>0:
+		draw_circle(skin[-1],4.,GOLD)
+		draw_circle(load_curve[-1],4.,CYAN)
+	_print("SKIN",24,269,20,GOLD,true)
+	_print("STRESS %d%%"%roundi(world.ship.flight.structural_stress*100.),102,269,19,CYAN,true)
+	_print("12 s",289,269,20,LIGHT)
+
 func _draw() -> void:
 	if not is_instance_valid(world) or not world.initialized: return
 	var ship := world.ship
@@ -112,16 +149,17 @@ func _draw() -> void:
 	var t := ship.flight.hull_temperature
 	_print("%d K" % roundi(t),24,117,49,PAPER,true)
 	_print("HULL",27,146,21,CYAN,true)
-	var limits := ["COOL","HOT","LIMIT"]
-	_print(limits[2 if ship.thermal_trip else (1 if t>700. else 0)],259,96,23,GOLD if t>700 else MINT,true)
-	_meter(260,112,clampf(t/1350.,0.,1.),GOLD if t>700. else CYAN)
-	for i in 4:
-		var x := 81.+i*116.
-		draw_arc(Vector2(x,210),33,0,TAU,32,BLUE,5.,true)
-		var arc := TAU*ship.gear_extension
-		draw_arc(Vector2(x,210),33,-PI*.5,-PI*.5+arc,32,MINT,5.,true)
-		_print(["FL","FR","AL","AR"][i],x-16.,219,20,PAPER,true)
-	_print("GEAR   /   "+("DEPLOYED" if ship.gear_down else "STOWED"),24,275,19,LIGHT,true)
+	var caution := t>AtmosphericFlightModel.CAUTION_K or ship.thermal_trip
+	_print("LIMIT" if ship.thermal_trip else ("HOT" if caution else "NOMINAL"),259,96,23,GOLD if caution else MINT,true)
+	_meter(260,112,clampf(t/AtmosphericFlightModel.CRITICAL_K,0.,1.),GOLD if caution else CYAN)
+	_traces()
+	var gear := ship.gear_extension
+	var ink := GOLD if gear>.01 and gear<.99 else MINT
+	var hub := Vector2(426,196)
+	draw_arc(hub,41,0,TAU,48,BLUE,6.,true)
+	if gear>.001: draw_arc(hub,41,-PI*.5,-PI*.5+TAU*gear,48,ink,6.,true)
+	draw_string(Styles.body_font(),Vector2(390,204),"%d%%"%roundi(gear*100.),HORIZONTAL_ALIGNMENT_CENTER,72,23,PAPER)
+	_print("GEAR",393,269,19,LIGHT,true)
 	_header(TILE.x*2,"03","PRESSURE SYSTEMS")
 	var gas_constant := 192.0 if world.active_body.is_arid else 287.05
 	var pressure := world.planet.density_at(world.altitude)*gas_constant*288.15*.001
@@ -139,6 +177,6 @@ func _draw() -> void:
 		draw_rect(Rect2(x if i<0 else x-85.,175,85,73),CYAN,false,2.)
 		for j in 5: draw_rect(Rect2(x+8+j*14 if i<0 else x-77+j*14,183,6,13),GOLD)
 	_print("AIRLOCK",259,200,20,LIGHT,true)
-	_print("SEALED" if sealed else "OPEN",259,241,30,MINT if sealed else GOLD,true)
+	_print("SEALED" if sealed else ("OPEN" if open>.99 else "CYCLING"),259,241,30,MINT if sealed else GOLD,true)
 	_print("LOCAL  %02d   /   %02d" % [int(fposmod(world.time_of_day*24.+6.,24.)),int(fposmod(world.time_of_day*1440.,60.))],22,276,19,LIGHT,true)
 	draw_set_transform(Vector2.ZERO)

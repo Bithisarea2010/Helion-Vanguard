@@ -18,12 +18,20 @@ void fragment() {
 	float feather = clamp(fwidth(h),.0005,.006);
 	if(h < -.012) discard;
 	vec3 normal = normalize(tangent);
-	float day = smoothstep(-.19,.28,dot(normal,sunlight));
+	float mu = dot(normal,sunlight);
+	float above = max(h,0.);
+	// At the terminator the high layer is still lit beyond the
+	// horizon. Separate the cold molecular rim from the amber haze.
+	float grazing = mu+sqrt(2.*above)*.57;
+	float day = smoothstep(-.19,.28,grazing);
 	float scatter = pow(clamp(dot(sunlight,-v),0.,1.),6.);
-	float column = exp(-max(h,0.)*205.);
+	float column = exp(-above*189.);
 	float extent = (1.-smoothstep(.017,.033,h))*smoothstep(-.009,feather,h);
-	float glow = exp(-max(h,0.)*590.);
-	vec3 rim = mix(density_color,vec3(1.,.72,.46),scatter*.55);
-	ALBEDO = (rim*(column*.87+glow*.58)+vec3(.11,.29,.49)*column*column)*power;
+	float glow = column*column*column;
+	float dusk = 1.-smoothstep(.02,.274,abs(grazing));
+	vec3 rim = mix(density_color,vec3(1.,.72,.46),scatter*.49);
+	vec3 stratosphere = mix(rim*vec3(.41,.718,1.29),rim,column);
+	vec3 aerosol = mix(rim,vec3(1.,.416,.171),.62*dusk);
+	ALBEDO = (stratosphere*column*.79+aerosol*glow*.69+vec3(.097,.263,.408)*column*column)*power;
 	ALPHA = clamp(extent*(.024+.57*day+.84*scatter*(day+.06)),0.,1.);
 }

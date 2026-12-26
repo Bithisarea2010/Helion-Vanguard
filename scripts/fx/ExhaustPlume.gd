@@ -32,6 +32,8 @@ static func create(parent: Node3D, at: Vector3, glow: Color, radius := 0.45,
 	p._mat = ShaderMaterial.new()
 	p._mat.shader = load("res://shaders/exhaust.gdshader")
 	p._mat.set_shader_parameter("tail_color", glow)
+	p._mat.set_shader_parameter("burn_color", glow.lerp(Color.WHITE, 0.78))
+	p._mat.set_shader_parameter("motion", 0.0 if Game.settings.reduced_motion else 1.0)
 	p._mat.set_shader_parameter("core_color",
 		Color(minf(glow.r * 0.4 + 0.62, 1.0), minf(glow.g * 0.4 + 0.66, 1.0),
 			minf(glow.b * 0.4 + 0.7, 1.0)))
@@ -61,6 +63,9 @@ func enable_haze() -> void:
 	_haze.mesh = cyl
 	_haze_mat = ShaderMaterial.new()
 	_haze_mat.shader = load("res://shaders/heat_haze.gdshader")
+	var tint: Color = _mat.get_shader_parameter("tail_color")
+	_haze_mat.set_shader_parameter("haze_tint", tint.lerp(Color.WHITE, 0.22))
+	_haze_mat.set_shader_parameter("motion", _mat.get_shader_parameter("motion"))
 	_haze_mat.set_shader_parameter("seed", randf() * 20.0)
 	_haze.material_override = _haze_mat
 	_haze.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF

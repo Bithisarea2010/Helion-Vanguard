@@ -11,6 +11,7 @@ var _sel_mission := "instant_action"
 var _initializing := true
 var title: FlightTitle
 var planner: ExpeditionSelector
+var _plan := {}
 var _active_model := ""
 var _survey_display := false
 var _survey_hangar := false
@@ -161,13 +162,13 @@ func _show_ship(id: String, survey := false, repaint := false) -> void:
 		display_ship.scale = Vector3.ONE*scale_factor
 	if is_instance_valid(bay):
 		bay.mount(display_ship,cam,id,survey,repaint)
-	if title: title.preview_name(sdef.label+("   /   Survey" if survey else ""))
+	if title: title.preview_name(sdef.label+("   /   Planetfall" if survey else ""))
 
 func _build_ui() -> void:
 	title = FlightTitle.new()
 	ui.add_child(title)
 	title.chosen.connect(_choose)
-	title.preview_name(ShipDB.SHIPS[_active_model].label+("   /   Survey" if _survey_display else ""))
+	title.preview_name(ShipDB.SHIPS[_active_model].label+("   /   Planetfall" if _survey_display else ""))
 	content = PanelContainer.new()
 	content.name = "Dispatch"
 	ui.add_child(content)
@@ -182,8 +183,8 @@ func _build_ui() -> void:
 
 func _choose(i: int) -> void:
 	match i:
-		FlightTitle.Page.EXPLORE: _show_explore()
-		FlightTitle.Page.COMBAT: _show_missions()
+		FlightTitle.Page.FLY: _show_explore()
+		FlightTitle.Page.ENEMIES: Game.set_enemies(not Game.settings.enemies)
 		FlightTitle.Page.HANGAR: _show_hangar()
 		FlightTitle.Page.LOG: _show_log()
 		FlightTitle.Page.SETTINGS: _show_settings()
@@ -241,6 +242,7 @@ func _unhandled_input(event: InputEvent) -> void:
 	if event.is_action_pressed("pause") or event.is_action_pressed("ui_cancel"):
 		if content.visible:
 			if _section=="briefing": _show_missions()
+			elif _section=="missions": _show_explore()
 			else: _home()
 			get_viewport().set_input_as_handled()
 		return
@@ -262,10 +264,10 @@ func _clear_content(section := "") -> VBoxContainer:
 	var vb := VBoxContainer.new()
 	vb.add_theme_constant_override("separation",10 if section=="hangar" else 13)
 	content.add_child(vb)
-	var back := Styles.button("‹   MISSIONS" if section=="briefing" else "‹   FLIGHT DECK",20)
+	var back := Styles.button("‹   OPERATIONS" if section=="briefing" else ("‹   FLIGHT PLAN" if section=="missions" else "‹   FLIGHT DECK"),20)
 	back.name = "Back"
 	back.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
-	back.pressed.connect(_show_missions if section=="briefing" else _home)
+	back.pressed.connect(_show_missions if section=="briefing" else (_show_explore if section=="missions" else _home))
 	vb.add_child(back)
 	back.grab_focus.call_deferred()
 	return vb
@@ -273,10 +275,10 @@ func _clear_content(section := "") -> VBoxContainer:
 # ------------------------------------------------------------------ missions
 func _show_missions() -> void:
 	var vb := _clear_content("missions")
-	_show_ship(Game.save.selected_ship)
+	_show_ship(_plan.get("ship",Game.save.selected_ship))
 	var header := HBoxContainer.new()
 	vb.add_child(header)
-	var label := Styles.label("Combat missions",40)
+	var label := Styles.label("Operations",40)
 	label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	header.add_child(label)
 	var logbook := Styles.label("%d / %d flown"%[Game.save.missions_done.size(),MissionDefs.ORDER.size()],23,FlightTitle.ICE)
@@ -327,7 +329,12 @@ func _show_explore() -> void:
 	_show_ship(Game.save.selected_ship,true)
 	planner = ExpeditionSelector.new()
 	planner.preview.connect(func(id: String): _show_ship(id,true))
+	planner.orders_selected.connect(func():
+		_plan = planner.options.duplicate(true)
+		_show_missions())
 	vb.add_child(planner)
+	planner.restore(_plan)
+	_plan.clear()
 
 func _show_briefing(id: String) -> void:
 	_sel_mission = id
@@ -349,8 +356,9 @@ func _show_briefing(id: String) -> void:
 	sp.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	vb.add_child(sp)
 	vb.add_child(HSeparator.new())
-	var craft: Dictionary = ShipDB.SHIPS[Game.save.selected_ship]
-	var lo: Dictionary = Game.loadout_for(Game.save.selected_ship)
+	var selected: String = _plan.get("ship",Game.save.selected_ship)
+	var craft: Dictionary = ShipDB.SHIPS[selected]
+	var lo: Dictionary = Game.loadout_for(selected)
 	var ship_line := Styles.label("%s    /    %s difficulty"%[craft.label,["Easy","Normal","Hard"][Game.settings.difficulty]],24,FlightTitle.ICE)
 	vb.add_child(ship_line)
 	var ordnance := Styles.label("%s    ·    %s    ·    %s"%[ShipDB.WEAPONS[lo.primary].label,
@@ -359,7 +367,7 @@ func _show_briefing(id: String) -> void:
 	vb.add_child(ordnance)
 	var launch := Styles.button("LAUNCH",25,FlightTitle.ACCENT)
 	launch.custom_minimum_size.y = 60
-	launch.pressed.connect(func(): Game.start_mission(id))
+	launch.pressed.connect(func(): Game.dispatch(id,_plan))
 	vb.add_child(launch)
 	launch.grab_focus.call_deferred()
 

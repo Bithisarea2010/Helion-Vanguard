@@ -2,7 +2,6 @@ shader_type sky;
 // Scene-linear radiance. Working in scale heights keeps the atmosphere legible
 // on a 60 km world and gives the second planet a different aerosol profile.
 #include "res://shaders/explore/air_column.gdshaderinc"
-uniform sampler3D cloud_noise : filter_linear, repeat_enable;
 uniform float solar_visibility = 1.0;
 
 float hash_star(vec3 p) {
@@ -40,11 +39,17 @@ vec3 cosmos(vec3 d) {
 	vec3 neb = mix(vec3(.024,.043,.095),vec3(.096,.040,.048),smoothstep(.20,.78,knot.r));
 	space += (neb*vein+vec3(.020,.025,.048)*mist.a)*(plane+.18);
 	float cloud = smoothstep(.49,.74,knot.r*.69+mist.r*.31);
-	space += vec3(.12,.115,.15)*pow(plane,2.1)*pow(dust.a,1.6)*(1.-cloud);
+	// Thread narrow extinction lanes and scattered warm knots through the
+	// broad galactic plane. Reuse the noise samples at all three scales.
+	float lane = abs(band+(mist.a-.47)*.16+(knot.b-.5)*.084+(dust.g-.5)*.029);
+	float soot = (1.-smoothstep(.002,.047,lane))*smoothstep(.28,.65,knot.g);
+	float cluster = smoothstep(.51,.81,dust.a*.39+knot.a*.31+mist.g*.30);
+	space += (vec3(.14,.132,.157)*pow(dust.a,1.6)+vec3(.139,.086,.051)*cluster)*plane*plane*(1.-cloud);
+	space *= 1.-soot*.68;
 	if (!AT_CUBEMAP_PASS) {
 		vec3 hot = stars(d,88.,.996)*2.8 + stars(d,203.,.993)*1.3;
 		vec3 grains = stars(d,345.,.990)*.43 + stars(d,538.,.990)*.25;
-		space += (hot + grains*(.52+plane*1.8))*(1.-cloud*.7);
+		space += (hot + grains*(.52+plane*1.8))*(1.-cloud*.7)*(1.-.56*soot);
 	}
 	return space;
 }

@@ -1,15 +1,15 @@
 # Helion Vanguard · Planetfall
 
-**Godot Lite 2.0.0** · [Download for Apple Silicon](https://github.com/Bithisarea2010/Helion-Vanguard/releases/tag/v2.0.0) · [Flight guide](docs/CONTROLS_FEATURES.md) · [Build from source](docs/BUILD.md) · [Unity Pro edition](https://github.com/Bithisarea2010/Helion-Vanguard-Pro)
+**Godot Lite 2.0.1** · [Download for Apple Silicon](https://github.com/Bithisarea2010/Helion-Vanguard/releases/tag/v2.0.1) · [Flight guide](docs/CONTROLS_FEATURES.md) · [Build from source](docs/BUILD.md) · [Unity Pro edition](https://github.com/Bithisarea2010/Helion-Vanguard-Pro)
 
-![SF-7 survey ship crossing the sunlit limb of Elysian](docs/evidence/planetfall/orbit.jpg)
+![Vanguard intercepting a VEX patrol over Elysian](docs/evidence/patrol/intercept.png)
 
-Fly a fighter through an asteroid belt, take apart a dreadnought, or trade the guns for a pressure cabin and cross the atmosphere of a living world. Planetfall brings the expedition branch and the original combat game together in the Godot edition. All eight aircraft are available from the start.
+Fight above Elysian, follow the clouds down to the fjord and step out of the same ship. All eight aircraft can fly patrols and land. For a quiet trip, switch **Enemies** off on the title screen, in the flight plan or in the pause menu. **Y** changes the setting immediately during free flight. The game remembers your choice.
 
 ## First flight
 
-1. Download **Helion-Vanguard-macOS-v2.0.0.zip** from the [release](https://github.com/Bithisarea2010/Helion-Vanguard/releases/tag/v2.0.0). Extract it and open **Helion Vanguard.app**. The build targets Apple Silicon and macOS 13 or later. It has a local ad hoc signature and lacks Apple notarization. See [build and signature details](docs/BUILD.md).
-2. Choose **Explore planets → Elysian → Begin descent**. Press **C** for the flight deck. Watch your clearance, speed and hull temperature as the ship passes through the clouds.
+1. Download **Helion-Vanguard-macOS-v2.0.1.zip** from the [release](https://github.com/Bithisarea2010/Helion-Vanguard/releases/tag/v2.0.1). Extract it and open **Helion Vanguard.app**. The build targets Apple Silicon and macOS 13 or later. It has a local ad hoc signature and lacks Apple notarization. See [build and signature details](docs/BUILD.md).
+2. Choose **Fly → Elysian → Begin descent**. Choose **Enter orbit** instead to meet the patrol first. Press **C** for the flight deck. Watch your clearance, speed and hull temperature as the ship passes through the clouds.
 3. At touchdown press **H** to leave the seat. Walk aft with **S**, use **F** at the airlock and wait for the ramp. Follow the relay marker and scan with **R**. Use **F3** to pose for a portrait and **P** to take the photograph.
 4. Use **F** at the ramp, walk forward to the seat and press **F** again. Launch with **N**, then select the next world with **B** and transfer with **J**. Press **K** in orbit to dock at Meridian.
 
@@ -26,11 +26,23 @@ Fly a fighter through an asteroid belt, take apart a dreadnought, or trade the g
 
 Read [the expedition guide](docs/WORLDS.md) for planetary dimensions, surface controls, the dive route, weather and tradeoffs between the five graphics presets.
 
-## Combat
+## Orbital patrols
 
-Choose **Combat → Flight Academy** for training or **Instant Action** for a two-wave engagement. The other eight operations cover patrol, escort, carrier defence, a corvette hunt, a fleet battle, survival, the proving grounds and **Operation Sunfall**.
+With **Enemies** on, enter orbit and wait for the first contacts. Press **R** to cycle targets, hold **Z** to lead a moving fighter, then fire with the left mouse button. **F** cycles the two guns and linked fire. A completed green lock permits a guided missile on the right button. Press **1** to release flares.
 
-![Combat through the physical cockpit, with live instruments and the relay in view](docs/evidence/planetfall/cockpit.jpg)
+Each world has two fighter patrols and an orbital blockade. The last group escorts a Kraken corvette or Warden destroyer. Target the guns, engines and missile launchers individually, or concentrate fire on the hull. The three clears pay 100, 200 and 300 credits. Land to repair and reload. Switch enemies off mid-fight to dismiss the attack without collecting a bounty.
+
+| Vesper blockade | Tycho cockpit |
+| --- | --- |
+| ![Warden under fire above Vesper](docs/evidence/patrol/warden.png) | ![Short-range radar tracking an interceptor](docs/evidence/patrol/tycho.png) |
+
+## Fleet operations
+
+Open **Fly → Operations** or use **Esc → Deploy** in the pilot seat. These ten missions use their own battlefields. After the report you can return to orbit around your chosen world. **Y** during an operation highlights **Enemies off / Recall to orbit**. Confirm to leave the operation without a victory or press **Esc** to continue.
+
+Choose **Flight Academy** for training or **Instant Action** for a two-wave engagement. The other eight operations cover patrol, escort, carrier defence, a corvette hunt, a fleet battle, survival, the proving grounds and **Operation Sunfall**.
+
+![Combat through the physical cockpit, with live instruments and the relay in view](docs/evidence/patrol/academy.png)
 
 * **W/S** control thrust. Move the mouse to steer. Hold the left mouse button to fire. With a missile lock, use the right button to launch.
 * **R** cycles targets. **T** selects a target near the reticle. Press **G** to deploy flares or **X** to match a target's velocity.

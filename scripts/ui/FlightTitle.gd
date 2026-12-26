@@ -2,11 +2,11 @@ class_name FlightTitle
 extends Control
 ## Keyboard, pointer and controller share the same visible selection.
 signal chosen(index: int)
-enum Page { EXPLORE, COMBAT, HANGAR, LOG, SETTINGS, CREDITS, EXIT }
-const ENTRIES := ["Explore planets","Combat","Hangar","Flight log","Settings","Credits","Quit"]
+enum Page { FLY, ENEMIES, HANGAR, LOG, SETTINGS, CREDITS, EXIT }
+const ENTRIES := ["Fly","Enemies","Hangar","Flight log","Settings","Credits","Quit"]
 const DESCRIPTIONS := [
-	"Choose a world and fly from orbit to the surface.",
-	"Start Flight Academy or choose a combat sortie.",
+	"Patrol, take orders or land on a planet.",
+	"Turn hostile patrols and combat orders on or off.",
 	"Inspect the fleet and configure your loadout.",
 	"Review your surveys, combat record and photographs.",
 	"Adjust graphics, audio and flight controls.",
@@ -97,7 +97,19 @@ func _ready() -> void:
 	_plate.anchor_top = .86
 	_plate.vertical_alignment = VERTICAL_ALIGNMENT_BOTTOM
 	add_child(_plate)
+	Game.enemies_changed.connect(_reflect_rules)
+	_reflect_rules(Game.settings.enemies)
 	resume.call_deferred()
+
+func _reflect_rules(active: bool) -> void:
+	var toggle := buttons[Page.ENEMIES]
+	toggle.toggle_mode = true
+	toggle.set_pressed_no_signal(active)
+	toggle.text = "Enemies      " + ("On" if active else "Off")
+	toggle.add_theme_color_override("font_pressed_color",ACCENT)
+	toggle.add_theme_color_override("font_hover_pressed_color",PAPER)
+	toggle.add_theme_stylebox_override("hover_pressed",_focus)
+	toggle.add_theme_stylebox_override("pressed",_standard)
 
 func preview_name(value: String) -> void:
 	_plate.text = value.to_upper()

@@ -31,7 +31,6 @@ func _ready() -> void:
 	var sky := Sky.new()
 	sky_material = ShaderMaterial.new()
 	sky_material.shader = preload("res://shaders/explore/atmosphere.gdshader")
-	sky_material.set_shader_parameter("cloud_noise", cloud_field)
 	sky.sky_material = sky_material
 	sky.process_mode = Sky.PROCESS_MODE_REALTIME
 	sky.radiance_size = Sky.RADIANCE_SIZE_256
@@ -76,6 +75,9 @@ func _ready() -> void:
 	distant.extra_cull_margin = 64.
 	distant.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	foreground.shader = preload("res://shaders/explore/aerial.gdshader")
+	for mat: ShaderMaterial in [sky_material,foreground]:
+		mat.set_shader_parameter("cloud_noise",cloud_field)
+		mat.set_shader_parameter("fine_ice",_preset>=2)
 	foreground.render_priority = -14
 	distant.material_override = foreground
 	add_child(distant)
@@ -165,6 +167,7 @@ func tick(camera: Camera3D, current: ExpeditionBody, time_of_day: float, weather
 	foreground_density = air * clampf(.1+.63*day+.24*front,0.,1.)
 	sky_material.set_shader_parameter("solar_visibility",vis)
 	for mat: ShaderMaterial in [sky_material,foreground]:
+		mat.set_shader_parameter("cloud_time",weather.clock)
 		mat.set_shader_parameter("sun_direction",sunlight)
 		mat.set_shader_parameter("up_direction",up)
 		mat.set_shader_parameter("altitude",altitude)

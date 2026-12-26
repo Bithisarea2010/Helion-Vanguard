@@ -11,7 +11,11 @@ func start() -> void:
 	await show_page("title")
 	if "--audit" in OS.get_cmdline_user_args():
 		await audit(menu)
-	check(menu.title.buttons[0].has_focus(),"exploration is the initial focus")
+	check(menu.title.buttons[0].has_focus(),"Fly is the initial focus")
+	var rules := menu.title.buttons[FlightTitle.Page.ENEMIES] as Button
+	check(Game.settings.enemies and rules.button_pressed,"armed flight by default")
+	rules.pressed.emit()
+	check(not Game.settings.enemies and not rules.button_pressed,"title can disable enemies")
 	if "--title-only" in OS.get_cmdline_user_args(): finish(); return
 	menu.title.buttons[FlightTitle.Page.LOG].pressed.emit()
 	await show_page("log")
@@ -26,6 +30,10 @@ func start() -> void:
 	await show_page("journey")
 	check(menu._section=="explore" and menu.planner.choices[0].has_focus(),"first planet focused")
 	var planner: ExpeditionSelector = menu.planner
+	check(not planner.switch.button_pressed and planner.orders.disabled,"no hostile orders when peaceful")
+	planner.switch.button_pressed = true
+	planner.switch.pressed.emit()
+	check(Game.settings.enemies and rules.button_pressed and not planner.orders.disabled,"one switch in both views")
 	var bounds := get_viewport().get_visible_rect()
 	check(bounds.encloses(menu.content.get_global_rect()) and bounds.encloses(planner.descent.get_global_rect()),"planner controls fit viewport")
 	planner.study.select(1)
@@ -42,7 +50,23 @@ func start() -> void:
 	await show_page("vesper")
 	await key(KEY_ESCAPE)
 	check(not menu.content.visible and menu.title.buttons[0].has_focus(),"exit selector restores focus")
-	for section in ["missions","hangar","settings","credits"]:
+	menu.title.buttons[0].pressed.emit()
+	planner = menu.planner
+	await _layout()
+	planner.choices[1].pressed.emit()
+	planner.orders.pressed.emit()
+	await show_page("operations")
+	check(menu._section=="missions" and bounds.encloses(menu.content.get_global_rect()),"operations within the flight plan")
+	menu._show_briefing(MissionDefs.ORDER[0])
+	await show_page("briefing")
+	await key(KEY_ESCAPE)
+	check(menu._section=="missions","briefing returns to mission list")
+	await key(KEY_ESCAPE)
+	await _layout()
+	check(menu._section=="explore" and menu.planner.options.destination==1,"back restores flight selection")
+	check(menu.planner.choices[1].has_focus(),"keyboard returns to planned world")
+	await key(KEY_ESCAPE)
+	for section in ["hangar","settings","credits"]:
 		var i := ["","missions","hangar","log","settings","credits"].find(section)
 		menu.title.buttons[i].pressed.emit()
 		await show_page(section)
@@ -51,11 +75,6 @@ func start() -> void:
 		else:
 			check(menu._section==section and menu.content.visible,section+" active")
 			check(bounds.encloses(menu.content.get_global_rect()),section+" fits viewport")
-		if section=="missions":
-			menu._show_briefing(MissionDefs.ORDER[0])
-			await show_page("briefing")
-			await key(KEY_ESCAPE)
-			check(menu._section=="missions","briefing returns to mission list")
 		await key(KEY_ESCAPE)
 		await get_tree().process_frame
 		check(not menu.content.visible and not is_instance_valid(menu._settings),"exit "+section)

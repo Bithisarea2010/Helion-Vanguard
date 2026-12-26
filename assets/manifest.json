@@ -1,6 +1,6 @@
 {
   "project": "Helion Vanguard",
-  "version": "2.0.0",
+  "version": "2.0.1",
   "generated": "2026-12-26",
   "assets": [
     {
@@ -79,7 +79,7 @@
         "assets/audio/music/Frontier Combat Drive.mp3",
         "assets/audio/music/Stellar Vanguard.mp3"
       ],
-      "modifications": "Retained in the source checkout. Excluded from the 2.0.0 application and download archive."
+      "modifications": "Retained in the source checkout. Excluded from the 2.0.1 application and download archive."
     },
     {
       "name": "Application icon",
