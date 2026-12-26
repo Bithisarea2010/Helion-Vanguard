@@ -3,12 +3,10 @@ render_mode cull_back, specular_schlick_ggx;
 // =============================================================================
 // Helion Vanguard — procedural hard-surface hull.
 //
-// Legacy ship meshes carry POSITION + NORMAL only. The authored 1.3 fleet
-// retains UVs and sets panel_detail to zero to preserve its modeled detail. Rather than unwrap and author a
-// texture set per ship, every surface detail here is generated in OBJECT space:
-// the meshes are rigid and never deform, so object-space detail is rock-stable,
-// costs zero VRAM, adds zero draw calls, and works on every hull, capital,
-// turret and station mesh in the game from one shader.
+// A single linear three-channel relief tile is shared by the authored
+// hard surfaces. Broad geometry, join shadows and abrasion also survive on
+// unwrapped legacy meshes via the object-space layers below.
+//
 //
 // COST DISCIPLINE. A first version used a 3x3x3 Worley lattice sampled four
 // times per fragment for the bump gradient; it looked right and cost 20 fps.
@@ -45,6 +43,12 @@ uniform float stripe_amount : hint_range(0.0, 1.0) = 0.0;
 uniform vec3 rim_color : source_color = vec3(0.32, 0.46, 0.80);
 uniform float rim_strength : hint_range(0.0, 4.0) = 1.0;
 
+// Shared between opaque and transparent draw passes. Index 0 is reserved
+// for the thermal wind vector even on meshes with laminated glass.
+instance uniform float service_lights : instance_index(1) = 0.0;
+uniform sampler2D finish_map : filter_linear_mipmap_anisotropic, repeat_enable;
+uniform float finish = 0.;
+instance uniform vec4 entry_glow : instance_index(0) = vec4(0.0); // hull-space wind direction and normalised flux
 uniform float damage : hint_range(0.0, 1.0) = 0.0;   // 0 pristine, 1 wreck
 uniform float detail_fade_start = 90.0;
 uniform float detail_fade_end = 320.0;
@@ -102,7 +106,7 @@ void fragment() {
 	float dist = length(VERTEX);
 	float lod = 1.0 - smoothstep(detail_fade_start, detail_fade_end, dist);
 
-	if (lod > 0.004) {
+	if (lod > 0.004 && panel_detail > 0.0) {
 		// --- plating ---------------------------------------------------------
 		// two lattices at different scales and orientations, warped by a single
 		// low-frequency noise, so plates read as irregular hull sections rather
@@ -143,7 +147,7 @@ void fragment() {
 			vec3 bcell = floor(bq);
 			if (hash13(bcell + 5.31) > 1.0 - bolts * 0.16) {
 				float br = length(fract(bq) - 0.5);
-				bolt_field = smoothstep(0.22, 0.11, br) * smoothstep(0.09, 0.02, border) * sharp;
+				bolt_field = (1.-smoothstep(0.11, 0.22, br)) * (1.-smoothstep(0.02, 0.09, border)) * sharp;
 			}
 		}
 
@@ -168,7 +172,7 @@ void fragment() {
 
 		// --- edge wear + grime, sharing one noise lookup ----------------------
 		float dirt = vnoise(v_obj * 1.1 + vec3(41.0));
-		float wear_mask = wear * smoothstep(0.16, 0.02, border) * smoothstep(0.45, 0.75, dirt) * sharp;
+		float wear_mask = wear * (1.-smoothstep(0.02, 0.16, border)) * smoothstep(0.45, 0.75, dirt) * sharp;
 		albedo = mix(albedo, vec3(0.66, 0.67, 0.70), wear_mask * 0.32);
 		metal = mix(metal, 1.0, wear_mask * 0.55);
 		rough = clamp(rough - wear_mask * 0.18, 0.05, 1.0);
@@ -178,6 +182,61 @@ void fragment() {
 		albedo *= 1.0 - soot * 0.40;
 		rough = clamp(rough + soot * 0.30, 0.05, 1.0);
 		metal *= 1.0 - soot * 0.45;
+	}
+
+	// One tile covers 1.72 m of skin. Values are linear data. Filter both
+	// samples in UV space so a moving wing cannot scintillate on the horizon.
+	float proximity = 1.-smoothstep(8.,39.,dist);
+	if (finish>.01 && proximity>.001) {
+		vec2 m = UV/1.72;
+		vec3 grain = texture(finish_map,m).rgb - vec3(.5);
+		vec3 film = texture(finish_map,vec2(-m.y,m.x)*.391+vec2(.195,.831)).rgb - vec3(.5);
+		float material = smoothstep(.72,.99,finish);
+		float tool = mix(grain.g,grain.r,material);
+		float scale = proximity*min(1.,finish*1.6);
+		float scored = max(.0,-grain.b*2.0);
+		float pit = smoothstep(.11,.79,scored)*min(1.,wear*2.8+.20)*scale;
+		float shine = smoothstep(.043,.31,grain.b)*scale;
+		float rind = tool*.36+film.g*.50+.18*film.r;
+		float stain = smoothstep(.056,.29,film.g)*scale;
+		albedo *= 1.+(.16*rind-.23*stain*grime)*scale;
+		albedo = mix(albedo,vec3(.24,.278,.309),pit*.43);
+		albedo += vec3(.075,.078,.081)*shine;
+		metal = mix(metal,.82,pit*.68);
+		rough = clamp(rough+scale*(rind*.40+.048*stain+.109*pit-.158*shine),.13,.91);
+		// 2x2 broken twill below the clear resin of the carbon composite.
+		float weave = 0.;
+		if (finish>1.21) {
+			vec2 cells = vec2(UV.x-UV.y,UV.x+UV.y)*81.;
+			float band = mod(floor(cells.x)+floor(cells.y),4.);
+			float x = mix(cells.x,cells.y,step(2.,band));
+			weave = cos(TAU*x)*(1.-smoothstep(.2,.66,length(fwidth(cells))));
+			albedo *= 1.-.096*weave;
+		}
+		float depth = (tool*.00069+film.g*.00113+grain.b*.0024+.00014*weave)*scale;
+		vec3 a = dFdx(VERTEX);
+		vec3 b = dFdy(VERTEX);
+		vec3 dx = cross(b,geo_n);
+		vec3 dy = cross(geo_n,a);
+		float det = dot(a,dx);
+		vec3 tilt = (dFdx(depth)*dx+dFdy(depth)*dy)*sign(det)/max(1.e-10,abs(det));
+		NORMAL = normalize(NORMAL-tilt*inversesqrt(1.+6.*dot(tilt,tilt)));
+	}
+	if (service_lights>.0 && finish>.01) {
+		// Convolve the same finite ceiling fixtures seen in the canopy
+		// with a roughness-dependent lobe. Keep the warm and cool banks
+		// fixed to their actual world coordinates as the article rotates.
+		vec3 ray = mat3(INV_VIEW_MATRIX)*reflect(-VIEW,NORMAL);
+		vec3 pt = (INV_VIEW_MATRIX*vec4(VERTEX,1.)).xyz;
+		float t = (12.9-pt.y)/max(ray.y,.001);
+		vec2 box = pt.xz+ray.xz*t;
+		float spread = 1.+rough*rough*.83*t;
+		float x = (abs(box.x)-8.8)/spread;
+		float fall = exp(-x*x*1.98)*smoothstep(.08,.38,ray.y);
+		float footprint = 1.-smoothstep(17.,22.+spread,abs(box.y));
+		vec3 dye = mix(vec3(1.,.79,.61),vec3(.59,.78,1.),step(.0,box.x));
+		float F = .048+.48*metal+.47*pow(1.-clamp(dot(NORMAL,VIEW),0.,1.),4.);
+		emit += dye*footprint*fall*F*1.15/max(1.,spread)*(.45+.55*v_ao);
 	}
 
 	// --- faction accent stripes ----------------------------------------------
@@ -211,5 +270,11 @@ void fragment() {
 	AO_LIGHT_AFFECT = 0.30;
 
 	float fres = pow(1.0 - clamp(dot(geo_n, VIEW), 0.0, 1.0), 4.0);
+	if (entry_glow.w > 0.001) {
+		vec3 body_n = normalize(transpose(mat3(VIEW_MATRIX*MODEL_MATRIX)) * geo_n);
+		float facing = max(0.0,dot(body_n,entry_glow.xyz));
+		float conduction = pow(facing,1.65)*1.12 + fres*0.68;
+		emit += vec3(1.0,.111,.018)*conduction*entry_glow.w*1.64;
+	}
 	EMISSION = emit + rim_color * fres * rim_strength * 0.35;
 }

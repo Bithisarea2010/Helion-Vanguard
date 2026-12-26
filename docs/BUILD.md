@@ -1,291 +1,101 @@
-# Building and running Helion Vanguard 1.3.0
+# Building Helion Vanguard 2.0.0
 
-## Tested environment
+## Run the game
 
-- Godot **4.7.2.stable.official.ed1daf0bf**, Metal Forward+.
-- Blender **5.2.0 LTS**, needed only to regenerate authored assets.
-- Verified machine: Apple M1, 8 GB RAM, macOS. The local app targets Apple
-  Silicon and macOS 13+. Windows, Linux and Intel builds were not tested.
+Use Godot 4.7.2 stable with the Forward+ renderer. The reference build uses Apple Silicon, macOS 13 or later and the Godot Metal renderer. The game sources include exported 3D models, cooked terrain fields and the original sound bank. Playing from source does not require Blender or compilation of any native extensions.
 
-Authoritative project root:
-`/Users/bokkonboldiszar/Desktop/Codex Workspace/05_SHARED_PROJECTS/Games/HelionVanguard`
-
-Open `project.godot` in Godot 4.7.2 and press F6 on a mission or F5 for the main
-menu. Select HANGAR to choose all eight unlocked ships. Saves and settings stay
-under Godot's custom `HelionVanguard` user-data directory.
-
-## Local app
-
-Open `build/quality-1.3.0/Helion Vanguard.app`. This self-contained local build
-uses the exact installed 4.7.2 runtime with an exported game resource pack.
-The installed export templates were only 4.7, so the builder deliberately does
-not use that mismatched release template. It strips the official universal
-runtime to arm64, includes license notices, signs ad-hoc and verifies the app
-in temporary staging. No developer account, purchase or notarization is used.
-
-The Desktop FileProvider can attach FinderInfo metadata after copying the app,
-which can make `codesign --verify --strict` complain about a resource fork.
-The builder verifies before copying; actual packaged gameplay is tested after
-copying. A notarized distribution build with matching release templates remains
-future release work.
+Set `GODOT` to the executable inside your Godot installation. Run these commands in the repository root.
 
 ```sh
-cd "/Users/bokkonboldiszar/Desktop/Codex Workspace/05_SHARED_PROJECTS/Games/HelionVanguard"
-GODOT="/Applications/További programok Boldi/Fejlesztés/Godot.app/Contents/MacOS/Godot"
+export GODOT="/Applications/Godot.app/Contents/MacOS/Godot"
+"$GODOT" --version
+python3 tools/check_content.py
 "$GODOT" --headless --path . --import
-python3 tools/build_local_macos.py
+"$GODOT" --path .
 ```
 
-Use `--replace` to rebuild an existing **recognized 1.3.0 output**. The script
-retains it until the replacement has exported and passed staging verification.
-It never replaces an arbitrary folder. Build output is Git-ignored.
+Alternatively, open `project.godot` and press **F5**. Import the project first on a clean checkout. Reading an individual script before Godot has indexed its global classes can produce misleading errors. Check the import log for script and shader errors as well as the process exit code.
 
-## Final verification commands
+Game saves and photo albums live in the custom `HelionVanguard` user data directory. On macOS this normally resolves to `~/Library/Application Support/HelionVanguard`. Automated runs should pass **`--defaults` after the double dash**. This uses a temporary in-memory profile, suppresses persistent save writes and redirects test photographs to `/tmp/helion-v2-evidence/photographs`. Use an empty, writable directory for named captures.
+
+## Test from source
 
 ```sh
-"$GODOT" --headless --path . tests/RegressionSuite.tscn -- --defaults
-"$GODOT" --path . tests/QualityProbe.tscn -- --defaults --windowed --seed=1309
-"$GODOT" --path . -- --mission=instant_action --autotest --defaults \
-  --windowed --uncapped --nocamcycle --seed=1309 --quitafter=25
+set -e
+for scene in RegressionSuite ExploreMath CombatModels CombatTactics DirectorProbe FleetGeometry TurretProbe AsteroidProbe GiantProbe AirframePhysics FlightDynamics BerthDynamics TransferTest SuitDynamics OceanProbe ReefGardenProbe WildlifeProbe WeatherPhysics
+do
+  "$GODOT" --headless --path . --fixed-fps 60 "tests/$scene.tscn" -- --defaults --original-score
+done
+"$GODOT" --headless --path . --script res://tools/HullContactBake.gd -- --defaults --verify
+"$GODOT" --headless --path . --script res://tools/TerrainReliefBake.gd -- --defaults --verify
 ```
 
-QualityProbe has a 240-second watchdog and drives Godot input events through
-real rendered gameplay. It captures the changed screens, launches all ten
-missions and checks camera/pause, relay geometry/traversal, training, wave
-resupply and the three authored hulls. This is automated playtesting, not a
-claim of physical-controller or long campaign testing. Use `--defaults` to keep
-test activity isolated from both saved settings and campaign data.
+All test counts should end in `fail=0`. The source checkout can contain an optional, owner-supplied playlist. `--original-score` selects the same music path as the distributed game. The MP3s and their import settings are omitted by `git archive`. The Mac export also excludes them explicitly.
 
-## Automated test hooks
+Test all three landings and return flights on a selected hull using the actual controls.
 
 ```sh
-# boot straight into a mission:
-Godot --path . -- --mission=instant_action
-# add a combat bot that flies and fights by itself (demo / soak test):
-Godot --path . -- --mission=survival --autotest
+"$GODOT" --headless --path . --fixed-fps 60 tests/PlanetProbe.tscn -- \
+  --defaults --original-score --preset=2 --ship=vanguard --count=3
 ```
+
+## Windowed checks
+
+Use a normal graphical session. The following tests need a real drawable and can take several minutes together, especially during first-time pipeline compilation. Let the test window keep focus.
+
+```sh
+shots="$(mktemp -d)"
+for scene in MenuProbe HangarProbe QualityProbe SortieProbe CampaignProbe PlanetProbe CoveProbe
+do
+  "$GODOT" --path . --resolution 1280x720 --audio-driver Dummy "tests/$scene.tscn" -- \
+    --defaults --windowed --uncapped --original-score --preset=2 --audit \
+    --shotdir="$shots/$scene" || exit 1
+done
+```
+
+`QualityProbe` tests ten combat modes and all eight fighter configurations. `SortieProbe` and `CampaignProbe` inject damage and use controlled mission conditions to cover debrief, replay and campaign transitions. `PlanetProbe` includes walking out of the airlock and returning through the ramp. `CoveProbe` covers the shore, submersion, scans, photographs and return to the pilot station. See the [production record](V2_PRODUCTION.md) for what was measured.
+
+The independent combat bot carries its own clock. Run it without screenshots to profile flight. Adding `--shotdir` intentionally includes periodic image readback stalls.
+
+```sh
+"$GODOT" --path . --resolution 1280x720 -- --defaults --windowed \
+  --mission=instant_action --autotest --uncapped --nocamcycle --seed=43117 --quitafter=85
+```
+
+## Apple Silicon app
+
+The release builder requires Python 3, `lipo`, `codesign` and the official Godot 4.7.2 stable [export templates](https://github.com/godotengine/godot-builds/releases/tag/4.7.2-stable). Extract `templates/macos.zip` from the standard export template archive. Its expected SHA-256 is `88df5e2e6fee99088699be66e6d42e4da4fb0c5619d054297d755a49558a4792`.
+
+```sh
+python3 tools/build_local_macos.py --engine "$GODOT" --template /path/to/templates/macos.zip
+APP="$PWD/build/quality-2.0.0/Helion Vanguard.app"
+codesign --verify --deep --strict "$APP"
+lipo -archs "$APP/Contents/MacOS/HelionVanguard"
+```
+
+Expect `arm64`. Use `--replace` only to regenerate a previous build recognized by the tool. A build without `--template` uses an installed editor executable for local testing. The distribution uses the release template. Package only `Helion Vanguard.app`. Its resources contain the engine and font notices and the project licence. The adjacent build manifest records local paths and belongs outside the archive.
+
+Check the exported pack from an empty directory using the **editor** runtime. Launch the **release executable** separately for real play tests.
+
+```sh
+ROOT="$PWD"
+QA="$(mktemp -d)"
+(
+  cd "$QA" || exit 1
+  "$GODOT" --headless --main-pack "$APP/Contents/Resources/HelionVanguard.pck" \
+    --script "$ROOT/tools/inspect_local_pack.gd" -- --defaults
+)
+"$APP/Contents/MacOS/HelionVanguard" --resolution 1280x720 --audio-driver Dummy -- \
+  --defaults --windowed --uncapped --explore --descent --world=vesper --ship=raptor \
+  --quitafter=48 --verify-descent --shotdir="$QA/vesper"
+```
+
+Every value in `[PACK]` must be true. The packaged descent must exit successfully and report `"validated":true` in its `[FLIGHT] summary`. The check covers orbital departure, heating on an atmospheric world, approach, gear deployment, settled clearance and velocity. On Selene it requires zero atmospheric heating.
+
+## Code signing status
+
+The app is locally ad hoc signed. It has no Developer ID signature or Apple notarization. macOS can block a downloaded copy. Check its SHA-256 against the [release](https://github.com/Bithisarea2010/Helion-Vanguard/releases/tag/v2.0.0) before opening it. The source build above is available for machines that restrict downloads. Build and verify in a local directory outside cloud sync to avoid Finder metadata affecting the strict resource envelope.
 
 ## Regenerating assets
 
-- Ships/stations: open Blender ≥ 4.x, run `blender_src/shipgen.py`,
-  then `player_ships.py` / `enemy_ships.py` / `props.py` build functions.
-- Audio: `tools/gen_audio.py` (needs numpy). The system python here has no
-  numpy; Blender's bundled interpreter does, and runs the whole set in ~5 s:
-
-  ```sh
-  "$BLENDER" --background --python tools/gen_audio.py
-  ```
-
-  Rewritten 2026-07-29 (second pass): every sound is layered transient / body /
-  sub / tail, with convolution reverb against a synthesised decaying-noise
-  impulse. Two things to keep in mind when editing it:
-  * convolution pads each one-shot out to the length of the impulse, so
-    `write_wav` trims the tail (`DEFAULT_SFX_MAX`, overridden per sound).
-    Without that a 0.2 s laser shipped as a 2.5 s file of mostly silence and a
-    big explosion held one of the 32 positional voices for twelve seconds.
-  * looping assets (`engine_loop`, the original music loops) go through `seamless()`,
-    which crossfades the tail into the head. Noise layers never line up at a
-    loop boundary, so without it the engine ticks once per cycle. Music is
-    stereo; **3D sounds must stay mono** — `AudioStreamPlayer3D` pans them.
-- The optional background playlist is stored under `assets/audio/music/` as
-  six project-owner-supplied MP3 files. It is controlled directly from the
-  first menu and rotates through a no-immediate-repeat shuffle bag.
-- Icon: `python3 tools/gen_icon.py`, then `iconutil` (see tools file).
-
----
-
-## Detail / AO asset pass (2026-07-29)
-
-The shipped GLBs are generated, not hand-modelled. `blender_src/detail_pass.py`
-takes the pristine sources in `assets/models_original/`, adds a deterministic
-greeble layer and bakes per-vertex ambient occlusion into `COLOR_0`:
-
-```sh
-BLENDER="/Applications/További programok Boldi/Fejlesztés/Blender.app/Contents/MacOS/Blender"
-"$BLENDER" --background --python blender_src/detail_pass.py -- /tmp/hv_models
-cp /tmp/hv_models/*.glb assets/models/
-```
-
-**The pass is not idempotent.** It defaults to reading `assets/models_original/`
-for exactly this reason — running it over its own output greebles the greebles
-and roughly doubles the triangle count again. Pass `--src=<dir>` to override.
-
-Add ship names after the output directory to process a subset:
-
-```sh
-"$BLENDER" --background --python blender_src/detail_pass.py -- /tmp/hv_models enemy_razor enemy_jackal
-```
-
-After any asset change, refresh Godot's import cache before running from the CLI
-(new `class_name` scripts need this too, or the global class cache is stale):
-
-```sh
-Godot --headless --path . --import
-```
-
-## Verification harness
-
-Every performance and visual claim in `docs/PROBLEMS.md` came from this:
-
-```sh
-Godot --path . --resolution 1280x720 -- --mission=instant_action --autotest \
-      --uncapped --nocamcycle --shotdir=/abs/path --quitafter=18
-```
-
-| flag | effect |
-|---|---|
-| `--mission=<id>` | boot straight into a mission |
-| `--autotest` | self-driving combat bot |
-| `--shotdir=<abs>` | PNG capture every 4 s |
-| `--quitafter=<s>` | exit after N mission-seconds (plus watchdog) |
-| `--uncapped` | disable vsync and the FPS limit, to see real headroom |
-| `--preset=0..3` | force a quality preset |
-| `--nocamcycle` | hold one camera, for comparable captures |
-| `--cinematicreel` | self-driving third-person capture; cycles cinematic/orbit/chase only (never cockpit/photo) |
-| `--noast`, `--nodust`, `--notrails`, `--nohud` | subsystem isolation for profiling |
-| `--defaults` | **use for every A/B.** Ignore saved settings and campaign data; never write either |
-| `--windowed` | 1280×720 window — Godot's own `--resolution` does NOT work here |
-| `--renderscale=0.25..1.0` | force the 3D render scale |
-
-Three traps this harness had, all of which produced confidently wrong numbers:
-
-1. **Legacy window sizing was wrong.** Version 1.3 applies `--windowed` before
-   the first macOS mode transition and confirms the real drawable size. Use
-   `--windowed` for 1280×720; omit it for native fullscreen.
-2. **Runs were not hermetic.** Settings save on quit, so flags leak forward.
-   Always pass `--defaults` when comparing.
-3. **`--quitafter` used to hang.** `Battle` is `PROCESS_MODE_PAUSABLE`, and both
-   mission completion and the photo-mode self-test pause the tree, which stops
-   `_process` and with it the deadline check. There is now a `SceneTreeTimer`
-   watchdog that fires regardless.
-
-Also: an invalid `--mission=` id boots to the main menu and sits there forever.
-The valid ids are `training instant_action patrol convoy station_defence
-capital_strike fleet_action survival arena main`.
-
-For effects specifically, use the deterministic probe instead — the battle
-harness screenshots on a fixed 4 s cadence and almost never lands on a blast:
-
-```sh
-Godot --path . --resolution 1280x720 tests/FXProbe.tscn -- --shotdir=/abs/path
-```
-
-**Always measure a baseline in the same sitting.** Absolute fps on this machine
-varies by more than 2× with thermal state: commit `e8378a3` measured 63.5 fps in
-one session and 27.7 fps in another with no code change at all. Comparing
-against a number written down on a previous day is worthless.
-
-`[BENCH]` lines print fps, p95/worst frame time, objects, primitives, draw calls,
-VRAM and node count once a second. `tests/PerfFloor.tscn` measures the
-empty-scene ceiling on the machine so battle numbers can be read against a real
-floor rather than an assumed one.
-
----
-
-## 1.2 additions
-
-### New harness flags
-
-| flag | effect |
-|---|---|
-| `--nocaps` | disable all four Advanced Capabilities (FTL, shield, arsenal, targeting) |
-| `--noftl`, `--noshield`, `--noarsenal`, `--notargeting` | disable one system |
-| `--nohaze` | disable the engine heat wash |
-| `--nodeep` | disable the deep-sky galaxy cards |
-
-### Regenerating the loading-screen gameplay reel
-
-The loading screen automatically uses
-`assets/loading/combat_reel.ogv` when that file exists. Capture from the real
-game with the dedicated no-person camera route, then encode a short muted
-Theora loop (the live loading UI owns the FTL soundscape):
-
-```sh
-Godot --write-movie /tmp/helion_reel.avi --fixed-fps 30 --path . -- \
-      --mission=instant_action --cinematicreel --nohud --defaults --windowed \
-      --quitafter=12
-```
-
-Trim away the title and debrief frames, then encode a short muted Theora/Ogg
-loop. The shipped cut is 5.60 seconds at 1280x720/30 fps. The static corridor
-wallpaper is always the instant first-frame fallback while the video decoder
-warms up.
-
-### Loading-screen presentation windows
-
-`SceneFlow` deliberately keeps the cinematic screen visible for a minimum of
-8 seconds at cold boot, 9 seconds for mission insertion, 7 seconds on return to
-the flight deck, and 7.5 seconds for the post-combat recorder uplink. These are
-total presentation windows measured from the beginning of the transition, not
-extra time added after loading. If initialization finishes early, the progress
-instrument holds below 100% and shows a truthful launch/debrief countdown; real
-loading that exceeds the minimum is never delayed further.
-
-`[BENCH]` now also prints `acc=` (session accuracy), `fcs=` (the fire-control
-loop's rolling hit rate), `shots=`, `assist=` (servo position), `hostiles=` and
-`stage=`.
-
-**Vsync cannot be disabled on this Metal build**, so `--uncapped` alone will not
-get you above 60 fps. To profile, put the GPU under real load:
-
-```sh
-Godot --path . -- --mission=instant_action --autotest --defaults --windowed \
-      --uncapped --renderscale=2.0 --nocamcycle --quitafter=20
-```
-
-To compare against 1.1, use a worktree rather than `--nocaps` (which only gates
-the capability systems):
-
-```sh
-git worktree add /tmp/hv_base 825a709
-```
-
-### Regenerating the 1.2 fleet
-
-`blender_src/fleet_v2.py` builds the supercarrier, dreadnought, destroyer,
-frigate and the two new fighters. It execs `shipgen.py` into its own globals, so
-it runs standalone:
-
-```sh
-BLENDER="/Applications/További programok Boldi/Fejlesztés/Blender.app/Contents/MacOS/Blender"
-"$BLENDER" --background --python blender_src/fleet_v2.py -- /tmp/hv_fleet
-cp /tmp/hv_fleet/*.glb assets/models_original/
-"$BLENDER" --background --python blender_src/detail_pass.py -- /tmp/hv_models \
-    capital_leviathan capital_sovereign capital_warden capital_talon \
-    ship_specter ship_paladin
-cp /tmp/hv_models/*.glb assets/models/
-Godot --headless --path . --import      # REQUIRED after any new class_name
-```
-
-Capital hulls use `big_finish()` (a single-segment bevel) rather than `finish()`.
-The default two-segment bevel is right for a 16 m fighter but put the Leviathan's
-base mesh at 47k triangles before the detail pass had even run.
-
-### Audio
-
-`tools/gen_audio.py` gained twelve sounds: `ftl_spool`, `ftl_breach`,
-`ftl_cruise` (looping, seamless), `ftl_exit`, `shield_down`, `railgun`, `arc`,
-`flak`, `phase`, `repeater`, `singularity`, `emp`. Same command as before.
-
-## Regenerating the 1.3 assets
-
-Run `blender_src/hero_fleet.py` and `blender_src/relay_foundry.py` using Blender
-5.2 in background mode. They export the original merged-material GLBs and
-editable source scenes. `tools/quality_audio.py` uses Blender's bundled NumPy
-and only regenerates the new `hv_*.wav` bank, preserving older sounds and music.
-After regeneration, run the import and relevant verification commands above.
-Studio renders are explicitly separate from Godot runtime evidence.
-
-## Inspecting the local resource pack
-
-```sh
-APP="$PWD/build/quality-1.3.0/Helion Vanguard.app"
-"$APP/Contents/MacOS/HelionVanguard" --headless --path /tmp \
-  --main-pack "$APP/Contents/Resources/HelionVanguard.pck" \
-  --script "$PWD/tools/inspect_local_pack.gd" -- --defaults
-```
-
-Use absolute pack/script paths because `--path` changes resource resolution.
-The inspector confirms eight ships, new models/audio, game version, and exclusion
-of editor bridge/configuration. The final packaged smoke log is separate from
-its screenshot log, whose readback stalls must not be used as a benchmark.
+Use [MODELING.md](MODELING.md) for the 42 generated Blender assets and the retained turret. See [WORLDS.md](WORLDS.md) for terrain baking, foliage, clouds and the five quality tiers. The earlier [1.3 build notes](https://github.com/Bithisarea2010/Helion-Vanguard/blob/1c7b8fa482d5de3fda596e8c69ca49dbb9ec4c6e/docs/BUILD.md) describe historical tools. Their fleet-wide overwrite commands can replace Planetfall hulls with older versions.

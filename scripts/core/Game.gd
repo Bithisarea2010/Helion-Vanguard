@@ -4,7 +4,7 @@ extends Node
 signal settings_changed
 signal mission_ended(victory: bool, stats: Dictionary)
 
-const VERSION := "1.3.0"
+const VERSION := "2.0.0"
 const SETTINGS_PATH := "user://settings.cfg"
 const SAVE_PATH := "user://save.cfg"
 const MIN_RENDER_SCALE := 0.50
@@ -47,6 +47,25 @@ const DEFAULT_BINDINGS := {
 	"ftl_drive": [{"t": "key", "c": KEY_L}, {"t": "jbtn", "b": JOY_BUTTON_RIGHT_STICK}],
 	"targeting_computer": [{"t": "key", "c": KEY_K}],
 	"cycle_primary": [{"t": "key", "c": KEY_F}],
+	# Expedition controls. The flight deck, suit and survey lens are mutually exclusive.
+	"exp_landing": [{"t":"key","c":KEY_N}, {"t":"jbtn","b":JOY_BUTTON_Y}],
+	"exp_leave": [{"t":"key","c":KEY_H}, {"t":"jbtn","b":JOY_BUTTON_RIGHT_SHOULDER}],
+	"exp_use": [{"t":"key","c":KEY_F}, {"t":"jbtn","b":JOY_BUTTON_RIGHT_SHOULDER}],
+	"exp_dock": [{"t":"key","c":KEY_K}, {"t":"jbtn","b":JOY_BUTTON_DPAD_UP}],
+	"exp_route": [{"t":"key","c":KEY_B}, {"t":"jbtn","b":JOY_BUTTON_DPAD_DOWN}],
+	"exp_transfer": [{"t":"key","c":KEY_J}, {"t":"jbtn","b":JOY_BUTTON_LEFT_SHOULDER}],
+	"exp_brake": [{"t":"key","c":KEY_X}, {"t":"jbtn","b":JOY_BUTTON_LEFT_STICK}],
+	"exp_gear": [{"t":"key","c":KEY_G}, {"t":"jbtn","b":JOY_BUTTON_B}],
+	"exp_assist": [{"t":"key","c":KEY_M}, {"t":"jbtn","b":JOY_BUTTON_X}],
+	"exp_scan": [{"t":"key","c":KEY_R}, {"t":"jbtn","b":JOY_BUTTON_X}],
+	"exp_light": [{"t":"key","c":KEY_L}, {"t":"jbtn","b":JOY_BUTTON_B}],
+	"exp_weather": [{"t":"key","c":KEY_V}],
+	"exp_lens": [{"t":"key","c":KEY_F3}, {"t":"jbtn","b":JOY_BUTTON_RIGHT_STICK}],
+	"exp_follow": [{"t":"key","c":KEY_T}, {"t":"jbtn","b":JOY_BUTTON_DPAD_UP}],
+	"exp_journal": [{"t":"key","c":KEY_TAB}, {"t":"jbtn","b":JOY_BUTTON_Y}],
+	"exp_capture": [{"t":"key","c":KEY_P}, {"t":"jbtn","b":JOY_BUTTON_LEFT_SHOULDER}],
+	"exp_focus": [{"t":"key","c":KEY_U}, {"t":"jbtn","b":JOY_BUTTON_X}],
+	"exp_instruments": [{"t":"key","c":KEY_F2}],
 }
 
 const ACTION_LABELS := {
@@ -64,6 +83,24 @@ const ACTION_LABELS := {
 	"ftl_drive": "Lightspeed drive (hold to charge)",
 	"targeting_computer": "Targeting computer on/off",
 	"cycle_primary": "Cycle primary weapon",
+	"exp_landing": "Guided landing or launch",
+	"exp_leave": "Leave pilot seat",
+	"exp_use": "Interact or retrieve",
+	"exp_dock": "Dock or depart",
+	"exp_route": "Select destination",
+	"exp_transfer": "Transfer to destination",
+	"exp_brake": "Arrest and cancel guidance",
+	"exp_gear": "Landing gear",
+	"exp_assist": "Flight assist",
+	"exp_scan": "Scan or link observatory",
+	"exp_light": "Suit lamp",
+	"exp_weather": "Change weather",
+	"exp_lens": "Survey camera",
+	"exp_follow": "Follow coastal glider",
+	"exp_journal": "Field journal",
+	"exp_capture": "Take photograph",
+	"exp_focus": "Camera focus",
+	"exp_instruments": "Toggle instruments",
 }
 
 # ------------------------------------------------------------------ settings
@@ -75,7 +112,7 @@ const SETTINGS_DEFAULTS := {
 	"scaling_mode": 1,              # 0 bilinear, 1 FSR1, 2 FSR2, 3 MetalFX temporal
 	"vsync_mode": VSyncMode.ON,
 	"fps_limit": 0,                 # 0 = uncapped
-	"preset": 2,                    # 0 low 1 medium 2 high 3 ultra
+	"preset": 2,                    # Low, Medium, High, Ultra, Cinema
 	"mouse_sens": 1.0,
 	"control_smoothing": 0.55,      # 0 = raw and twitchy, 1 = heavily filtered
 	"invert_y": false,
@@ -85,6 +122,7 @@ const SETTINGS_DEFAULTS := {
 	"flash_intensity": 0.65,
 	"hud_scale": 1.15,
 	"quick_transitions": true,
+	"reduced_motion": false,
 	"flight_hints": true,
 	"cam_distance": 1.0,            # chase-cam standoff multiplier, 0.7 .. 1.8
 	"vol_master": 0.9, "vol_music": 0.7, "vol_sfx": 1.0, "vol_ui": 0.9, "vol_ambience": 0.45,
@@ -104,7 +142,8 @@ const SETTINGS_DEFAULTS := {
 }
 var settings: Dictionary = SETTINGS_DEFAULTS.duplicate(true)
 
-const PRESET_NAMES := ["Low", "Medium", "High", "Ultra"]
+const CINEMA := 4
+const PRESET_NAMES := ["Low", "Medium", "High", "Ultra", "Cinema"]
 # Every field is consumed. Ultra is intentionally more than a renamed MSAA
 # toggle: it extends shadow distance/resolution, enables temporal AA, raises
 # sky/planet detail, and increases scene/effect density on the next mission.
@@ -125,6 +164,10 @@ const PRESETS := [
 		"shadows": true, "shadow_size": 4096, "shadow_distance": 560.0,
 		"ast_density": 1.35, "particles": 1.30, "debris": 12.0,
 		"sky_size": Vector2i(4096, 2048), "planet_segments": 128, "planet_rings": 64},
+	{"msaa": 2, "screen_aa": 0, "taa": true, "glow": true, "glow_quality": 1.18,
+		"shadows": true, "shadow_size": 8192, "shadow_distance": 790.0,
+		"ast_density": 1.55, "particles": 1.75, "debris": 16.0,
+		"sky_size": Vector2i(6144, 3072), "planet_segments": 224, "planet_rings": 112},
 ]
 
 # ------------------------------------------------------------------ save data
@@ -138,6 +181,9 @@ var save := {
 }
 
 var current_mission := "instant_action"
+var current_mode := "fight"
+var explore_options := {"ship": "vanguard", "destination": 0, "cinematics": 1, "weather": 1, "time_of_day": 0.035, "autodescent": false, "cove": false}
+var pad_active := false
 var _hermetic := false          # --defaults: ignore and never write settings.cfg
 ## `--uncapped` must survive every later `apply_video_settings()`.
 ##
@@ -200,7 +246,7 @@ func _ready() -> void:
 			settings.resolution_scale = clampf(float(arg.get_slice("=", 1)), 0.25, MAX_RENDER_SCALE)
 			get_viewport().scaling_3d_scale = settings.resolution_scale
 		elif arg.begins_with("--preset="):
-			settings.preset = clampi(int(arg.get_slice("=", 1)), 0, 3)
+			settings.preset = clampi(int(arg.get_slice("=", 1)), 0, CINEMA)
 			apply_preset()
 		elif arg.begins_with("--mission="):
 			var mid := arg.get_slice("=", 1)
@@ -212,7 +258,8 @@ func _ready() -> void:
 			# — which is exactly what happens when a new `class_name` script has
 			# not been re-imported yet — that timer is never created and the run
 			# hangs until the harness times out. Twice this cost five minutes.
-			var deadline := float(arg.get_slice("=", 1)) + 45.0
+			# Leave time for first-use Metal pipeline creation during scene loading.
+			var deadline := float(arg.get_slice("=", 1)) + 135.0
 			get_tree().create_timer(deadline, true, false, true).timeout.connect(func():
 				print("[BENCH] autoload watchdog fired after %.0fs" % deadline)
 				prepare_shutdown()
@@ -244,13 +291,28 @@ func prepare_shutdown() -> void:
 	if is_instance_valid(AudioMgr):
 		AudioMgr.shutdown()
 	if is_inside_tree():
+		get_tree().call_group("expeditions","prepare_departure")
+		get_tree().call_group("expedition_audio","shutdown_audio")
 		for player in get_tree().get_nodes_in_group("player"):
 			if is_instance_valid(player) and player.has_method("shutdown_audio"):
 				player.shutdown_audio()
 	FX.clear_caches()
 	HullMaterial.clear_cache()
 
+## The audio mixer runs on wall time even when --fixed-fps simulates a
+## minute of flight in two seconds. Drain its last buffers before test exit.
+func finish_benchmark() -> void:
+	prepare_shutdown()
+	var until := Time.get_ticks_msec()+360
+	while Time.get_ticks_msec()<until:
+		if DisplayServer.get_name()=="headless": OS.delay_msec(4)
+		await get_tree().process_frame
+
 func _input(event: InputEvent) -> void:
+	if event is InputEventJoypadButton or (event is InputEventJoypadMotion and absf(event.axis_value)>.22):
+		pad_active = true
+	elif event is InputEventKey or event is InputEventMouseButton or (event is InputEventMouseMotion and event.relative.length()>3.):
+		pad_active = false
 	# the battle scene is PAUSABLE, so while paused ONLY this autoload can hear Esc
 	if get_tree().paused and event.is_action_pressed("pause"):
 		# a settings panel handles its own Esc — don't unpause underneath it
@@ -354,10 +416,13 @@ func binding_text(action: String) -> String:
 
 ## Compact live hint for the current device, including user remaps.
 func action_hint(action: String) -> String:
-	var use_pad := not Input.get_connected_joypads().is_empty()
+	var use_pad := pad_active
 	for ev in InputMap.action_get_events(action):
 		if use_pad and ev is InputEventJoypadButton:
 			return _joy_button_name(ev.button_index)
+		if use_pad and ev is InputEventJoypadMotion:
+			var name := ["LS X","LS Y","RS X","RS Y","LT","RT"]
+			return name[ev.axis] if ev.axis<name.size() else "Axis"
 		if not use_pad and ev is InputEventKey:
 			return OS.get_keycode_string(ev.physical_keycode if ev.physical_keycode != KEY_NONE else ev.keycode)
 		if not use_pad and ev is InputEventMouseButton:
@@ -434,7 +499,7 @@ func _normalize_settings() -> void:
 	for key in ["fov_motion", "flash_intensity"]:
 		settings[key] = clampf(_as_float(settings.get(key), d[key]), 0.0, 1.0)
 	settings.hud_scale = clampf(_as_float(settings.get("hud_scale"), d.hud_scale), 0.85, 1.3)
-	for key in ["quick_transitions", "flight_hints"]:
+	for key in ["quick_transitions", "flight_hints", "reduced_motion"]:
 		settings[key] = bool(settings.get(key, d[key]))
 	settings.cam_distance = clampf(_as_float(settings.get("cam_distance"), d.cam_distance), 0.6, 2.0)
 	for key in ["vol_master", "vol_music", "vol_sfx", "vol_ui", "vol_ambience"]:
@@ -559,7 +624,7 @@ func apply_video_settings() -> void:
 
 func apply_preset() -> void:
 	_normalize_settings()
-	var p: Dictionary = PRESETS[clampi(settings.preset, 0, 3)]
+	var p: Dictionary = PRESETS[clampi(settings.preset, 0, CINEMA)]
 	var vp := get_viewport()
 	vp.msaa_3d = [Viewport.MSAA_DISABLED, Viewport.MSAA_2X, Viewport.MSAA_4X][int(p.msaa)] as Viewport.MSAA
 	vp.screen_space_aa = [
@@ -568,15 +633,16 @@ func apply_preset() -> void:
 		Viewport.SCREEN_SPACE_AA_SMAA,
 	][int(p.screen_aa)] as Viewport.ScreenSpaceAA
 	vp.use_taa = bool(p.taa)
+	vp.mesh_lod_threshold = [1.85,1.32,1.,.79,.42][int(settings.preset)]
 	vp.anisotropic_filtering_level = [
 		Viewport.ANISOTROPY_4X, Viewport.ANISOTROPY_8X,
-		Viewport.ANISOTROPY_16X, Viewport.ANISOTROPY_16X,
-	][clampi(int(settings.preset), 0, 3)] as Viewport.AnisotropicFiltering
+		Viewport.ANISOTROPY_16X, Viewport.ANISOTROPY_16X, Viewport.ANISOTROPY_16X,
+	][clampi(int(settings.preset), 0, CINEMA)] as Viewport.AnisotropicFiltering
 	RenderingServer.directional_shadow_atlas_set_size(int(p.shadow_size), true)
 	settings_changed.emit()
 
 func preset() -> Dictionary:
-	return PRESETS[clampi(settings.preset, 0, 3)]
+	return PRESETS[clampi(settings.preset, 0, CINEMA)]
 
 func apply_audio_settings() -> void:
 	AudioMgr.apply_volumes()
@@ -674,6 +740,9 @@ func goto_menu(tab := "") -> void:
 	})
 
 func start_mission(id: String) -> void:
+	if SceneFlow._busy:
+		return
+	current_mode = "fight"
 	if not MissionDefs.MISSIONS.has(id):
 		push_warning("Unknown mission '%s'; using instant_action" % id)
 		id = "instant_action"
@@ -691,6 +760,25 @@ func start_mission(id: String) -> void:
 		"subtitle": "%s  •  %s" % [str(sd.get("label", "SF-7 VANGUARD")),
 			str(md.get("desc", "Helion combat operation"))],
 		"detail": "Spooling the FTL insertion corridor",
+	})
+
+func start_explore(options: Dictionary = {}) -> void:
+	if SceneFlow._busy:
+		return
+	current_mode = "explore"
+	explore_options = {"ship": save.selected_ship, "destination": 0, "cinematics": 1, "weather": 1, "time_of_day": 0.035, "autodescent": false, "cove": false}
+	for key in explore_options:
+		if options.has(key): explore_options[key] = options[key]
+	if not ShipDB.SHIPS.has(str(explore_options.ship)): explore_options.ship = "vanguard"
+	explore_options.destination = clampi(int(explore_options.destination), 0, 2)
+	explore_options.cinematics = clampi(int(explore_options.cinematics), 0, 2)
+	get_tree().paused = false
+	SceneFlow.transition_to("res://scenes/Explore.tscn", {
+		"kind": "explore", "min_present_seconds": 0.0,
+		"eyebrow": "VANGUARD SURVEY CORPS  //  EXPEDITION 01",
+		"title": ["ELYSIAN", "VESPER", "SELENE"][explore_options.destination],
+		"subtitle": "Planetfall   /   Surface survey",
+		"detail": "Preparing orbital navigation and surface telemetry",
 	})
 
 # =================================================================== CAPABILITIES

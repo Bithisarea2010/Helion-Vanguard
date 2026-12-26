@@ -143,7 +143,8 @@ const SHIPS := {
 	"wasp": {
 		"label": "SF-3 Wasp", "role": "Interceptor",
 		"desc": "Featherweight interceptor. Nothing outturns it; nothing protects it.",
-		"model": "res://assets/models/ship_wasp.glb",
+		"model": "res://assets/models/combat/wasp.glb", "authored": true,
+		"nozzle": Vector2(8.387499, 0.4673),
 		"speed": 155.0, "accel": 78.0, "turn": 1.45, "mass": 9.0,
 		"hull": 70.0, "armor": 0.1, "shield": 60.0, "shield_regen": 7.0,
 		"energy": 90.0, "energy_regen": 16.0, "heat_cap": 90.0, "cool": 15.0,
@@ -158,7 +159,8 @@ const SHIPS := {
 	"vanguard": {
 		"label": "SF-7 Vanguard", "role": "Assault Fighter",
 		"desc": "The fleet workhorse. Balanced speed, shields and firepower.",
-		"model": "res://assets/models/ship_vanguard_mk3.glb", "authored": true,
+		"model": "res://assets/models/combat/vanguard.glb", "authored": true,
+		"nozzle": Vector2(8.24, 0.4133),
 		"speed": 128.0, "accel": 60.0, "turn": 1.1, "mass": 14.0,
 		"hull": 120.0, "armor": 0.25, "shield": 110.0, "shield_regen": 8.0,
 		"energy": 110.0, "energy_regen": 14.0, "heat_cap": 110.0, "cool": 13.0,
@@ -173,7 +175,8 @@ const SHIPS := {
 	"hammer": {
 		"label": "SG-9 Hammer", "role": "Heavy Gunship",
 		"desc": "A flying fortress. Slow to turn, murderous to face.",
-		"model": "res://assets/models/ship_hammer.glb",
+		"model": "res://assets/models/combat/hammer.glb", "authored": true,
+		"nozzle": Vector2(10.03776, 0.2686),
 		"speed": 96.0, "accel": 40.0, "turn": 0.68, "mass": 28.0,
 		"hull": 260.0, "armor": 0.5, "shield": 180.0, "shield_regen": 6.0,
 		"energy": 150.0, "energy_regen": 12.0, "heat_cap": 160.0, "cool": 16.0,
@@ -189,7 +192,8 @@ const SHIPS := {
 	"raptor": {
 		"label": "SM-5 Raptor", "role": "Strike Craft",
 		"desc": "Missile boat. Locks on from far out and empties the racks.",
-		"model": "res://assets/models/ship_raptor.glb",
+		"model": "res://assets/models/combat/raptor.glb", "authored": true,
+		"nozzle": Vector2(9.187724, 0.3139),
 		"speed": 116.0, "accel": 52.0, "turn": 0.92, "mass": 17.0,
 		"hull": 100.0, "armor": 0.2, "shield": 95.0, "shield_regen": 7.0,
 		"energy": 100.0, "energy_regen": 13.0, "heat_cap": 95.0, "cool": 12.0,
@@ -205,7 +209,8 @@ const SHIPS := {
 	"specter": {
 		"label": "SR-2 Specter", "role": "Stealth Interceptor",
 		"desc": "Faceted, cold and quiet. They shoot at you late, and by then you are past.",
-		"model": "res://assets/models/ship_specter.glb",
+		"model": "res://assets/models/combat/specter.glb", "authored": true,
+		"nozzle": Vector2(8.282589, 0.178),
 		"speed": 148.0, "accel": 74.0, "turn": 1.32, "mass": 11.0,
 		"hull": 85.0, "armor": 0.15, "shield": 75.0, "shield_regen": 9.0,
 		"energy": 130.0, "energy_regen": 18.0, "heat_cap": 95.0, "cool": 17.0,
@@ -225,7 +230,8 @@ const SHIPS := {
 	"paladin": {
 		"label": "SA-11 Paladin", "role": "Assault Gunship",
 		"desc": "Four engines, six racks and a chin gun. It does not dodge; it arrives.",
-		"model": "res://assets/models/ship_paladin.glb",
+		"model": "res://assets/models/combat/paladin.glb", "authored": true,
+		"nozzle": Vector2(8.815477, 0.2506),
 		"speed": 104.0, "accel": 46.0, "turn": 0.78, "mass": 24.0,
 		"hull": 240.0, "armor": 0.46, "shield": 165.0, "shield_regen": 7.0,
 		"energy": 160.0, "energy_regen": 15.0, "heat_cap": 175.0, "cool": 18.0,
@@ -242,7 +248,8 @@ const SHIPS := {
 	"peregrine": {
 		"label": "SF-12 Peregrine", "role": "Precision Interceptor",
 		"desc": "Long canards, swept wings and twin vector drives. Fast surgical passes; light armor rewards a clean exit.",
-		"model": "res://assets/models/ship_peregrine.glb", "authored": true,
+		"model": "res://assets/models/combat/peregrine.glb", "authored": true,
+		"nozzle": Vector2(8.24, 0.4133),
 		"speed": 148.0, "accel": 74.0, "turn": 1.32, "mass": 10.5,
 		"hull": 90.0, "armor": 0.14, "shield": 82.0, "shield_regen": 8.5,
 		"energy": 105.0, "energy_regen": 17.0, "heat_cap": 105.0, "cool": 17.0,
@@ -258,7 +265,8 @@ const SHIPS := {
 	"aegis": {
 		"label": "SA-14 Aegis", "role": "Escort Strike Fighter",
 		"desc": "A broad armored wing, four drives and recessed missile racks. Holds the line while lighter fighters circle.",
-		"model": "res://assets/models/ship_aegis.glb", "authored": true,
+		"model": "res://assets/models/combat/aegis.glb", "authored": true,
+		"nozzle": Vector2(8.24, 0.4147),
 		"speed": 110.0, "accel": 49.0, "turn": 0.87, "mass": 22.0,
 		"hull": 205.0, "armor": 0.38, "shield": 150.0, "shield_regen": 7.2,
 		"energy": 145.0, "energy_regen": 14.0, "heat_cap": 152.0, "cool": 16.0,

@@ -44,6 +44,12 @@ var _msl_cd := 8.0
 var cm_left := 6
 var _cm_cd := 0.0
 var _has_token := false
+var formation_index := 0
+var civilian := false
+var _sight_refresh := 0.0
+var _clear_shot := false
+var _pass_time := 0.0
+var _reserve_side := 1.0
 var _acc := 0.65
 var _reaction := 0.5
 var _aggression := 1.0
@@ -92,6 +98,10 @@ func setup(id: String, batl: Node, spawn_team := TEAM_HOSTILE) -> void:
 	weapons.group = 0
 	_msl_cd = randf_range(6.0, 14.0)
 	patrol_center = global_position
+	_reserve_side = -1. if formation_index % 2 == 0 else 1.
+	# Stagger decision and obstruction queries across frames even on a wave spawn.
+	_think = fmod(formation_index * 0.077, 0.18)
+	_avoid_timer = fmod(formation_index * 0.031, 0.075)
 
 func _load_model() -> void:
 	_model_root = Node3D.new()
@@ -131,6 +141,8 @@ func _physics_process(delta: float) -> void:
 	_cm_cd -= delta
 	_jink_t -= delta
 	_aim_refresh -= delta
+	_sight_refresh -= delta
+	_pass_time -= delta
 	_emp_t = maxf(0.0, _emp_t - delta)
 	_retreat_t = maxf(0.0, _retreat_t - delta)
 	_retreat_cool = maxf(0.0, _retreat_cool - delta)
@@ -149,53 +161,71 @@ func _physics_process(delta: float) -> void:
 	accel_estimate = (linear_velocity - _vel_prev) / maxf(delta, 0.001)
 	_vel_prev = linear_velocity
 
+func _trackable(ship: Node3D) -> bool:
+	return is_instance_valid(ship) and (not "alive" in ship or ship.alive) \
+		and (not "targetable" in ship or ship.targetable)
+
+func _assign(ship: Node3D) -> void:
+	if is_instance_valid(target) and ship == target: return
+	_release_token()
+	target = ship
+	_aim_refresh = 0.
+	_sight_refresh = 0.
+	if state == S.ATTACK: state = S.PURSUE
+
 func _decide() -> void:
-	if target == null or not is_instance_valid(target) or ("alive" in target and not target.alive):
-		target = _pick_target()
+	if civilian:
+		# The ore convoy is an escort objective. Its haulers stay on their route.
+		state = S.PATROL
+		return
+	if not is_instance_valid(target) or not _trackable(target):
+		_assign(_pick_target())
 	if state == S.EVADE or state == S.BREAK:
-		if _state_t > 0.0:
-			return
-	# Retreat check. Hull does not regenerate, so the old rule ("run until hull is
-	# back above 55%") meant a damaged fighter ran forever — and because every
-	# mission gates its next stage on `hostile_fighters_alive() == 0`, one fleeing
-	# Razor could stall a mission permanently (the autotest bot sat at 1 hostile
-	# for 13 s doing nothing). A retreat is now a disengage, not an exit.
-	if hull_frac() < (1.0 - edef.brave) * 0.6 and _retreat_cool <= 0.0 and state != S.RETREAT:
+		if _state_t > 0.0 or _emp_t > 0.0: return
+		state = S.PURSUE if target else S.PATROL
+	if state == S.RETREAT:
+		# Only the separation/time limit in steering ends an active retreat.
+		return
+	if target and hull_frac() < (1.0 - edef.brave) * 0.6 and _retreat_cool <= 0.0:
 		state = S.RETREAT
 		_retreat_t = RETREAT_TIME
 		_release_token()
 		return
-	if escort and is_instance_valid(escort) and ("alive" not in escort or escort.alive):
+	if is_instance_valid(escort) and _trackable(escort):
 		var threat := _pick_target()
 		if threat and escort.global_position.distance_to(threat.global_position) < 1100.0:
-			target = threat
-			state = S.PURSUE
+			_assign(threat)
+			if state != S.ATTACK: state = S.PURSUE
 		else:
+			_release_token()
 			state = S.ESCORT
 			return
-	if target == null:
+	if not target:
+		_release_token()
 		state = S.PATROL
 		return
 	var d := global_position.distance_to(target.global_position)
-	match state:
-		S.PATROL, S.ESCORT, S.RETREAT:
-			if d < 2600.0 * _aggression:
-				state = S.PURSUE
-		S.PURSUE:
-			if d < 850.0 and _has_attack_permission():
-				state = S.ATTACK
-		S.ATTACK:
-			if d < 160.0 + 60.0 * edef.scale:
-				_start_break()
-		_:
-			pass
+	var reach := 1420. if eid == "stinger" or eid == "mauler" else 880.
+	if state == S.PATROL or state == S.ESCORT:
+		if d < 2600.0 * _aggression: state = S.PURSUE
+	if state == S.ATTACK:
+		if d > reach + 310.:
+			_release_token()
+			state = S.PURSUE
+		elif _pass_time <= 0. or d < 150. + 55. * edef.scale:
+			_start_break()
+	elif state == S.PURSUE and d < reach and _has_attack_permission():
+		state = S.ATTACK
+		_pass_time = 5.2 + 1.7 * edef.scale
+		_aim_refresh = 0.
+		_sight_refresh = 0.
 
 func _pick_target() -> Node3D:
 	var candidates: Array = battle.friendly_targets() if team == TEAM_HOSTILE else battle.hostile_targets()
 	var best: Node3D = null
 	var best_d := INF
 	for c in candidates:
-		if not is_instance_valid(c):
+		if not is_instance_valid(c) or not _trackable(c):
 			continue
 		var d: float = global_position.distance_squared_to(c.global_position)
 		# prefer the player slightly
@@ -217,7 +247,7 @@ func _pick_target() -> Node3D:
 	return best
 
 func _has_attack_permission() -> bool:
-	if _has_token:
+	if team != TEAM_HOSTILE or _has_token:
 		return true
 	_has_token = battle.request_attack_token(self)
 	return _has_token
@@ -241,18 +271,23 @@ func apply_emp(seconds: float) -> void:
 	if not alive or seconds <= 0.0:
 		return
 	_emp_t = maxf(_emp_t, seconds)
-	state = S.EVADE
-	_state_t = maxf(_state_t, seconds)
+	_evade(seconds)
 	_msl_cd = maxf(_msl_cd, seconds + 2.0)
 	FX.arc_bolt(battle, global_position,
 		global_position + Vector3(randf_range(-6, 6), randf_range(-6, 6), randf_range(-6, 6)),
 		Color(0.6, 0.85, 1.0))
 
+func _evade(duration: float) -> void:
+	_release_token()
+	if civilian: return
+	if state == S.RETREAT: _retreat_cool = RETREAT_COOLDOWN
+	state = S.EVADE
+	_state_t = maxf(_state_t, duration)
+
 func ai_missile_warning(_m: Node) -> void:
 	if not alive:
 		return
-	state = S.EVADE
-	_state_t = randf_range(1.6, 2.6)
+	_evade(randf_range(1.6, 2.6))
 	var diff: Dictionary = Game.difficulty_scale()
 	if cm_left > 0 and _cm_cd <= 0.0 and randf() < diff.cm:
 		cm_left -= 1
@@ -264,9 +299,8 @@ func take_hit(dmg: float, pos: Vector3, dir: Vector3, pen := 0.2,
 		sh_mult := 1.0, hu_mult := 1.0, attacker: Node = null,
 		surface_normal := Vector3.ZERO) -> void:
 	super.take_hit(dmg, pos, dir, pen, sh_mult, hu_mult, attacker, surface_normal)
-	if alive and randf() < 0.35 and state != S.EVADE:
-		state = S.EVADE
-		_state_t = randf_range(0.8, 1.6)
+	if alive and randf() < 0.35 and state != S.EVADE and state != S.RETREAT:
+		_evade(randf_range(0.8, 1.6))
 	if alive and attacker and attacker is Node3D and target == null:
 		target = attacker
 	# scorch the hull and open glowing heat cracks as integrity falls
@@ -282,37 +316,43 @@ func _steer_and_fire(delta: float) -> void:
 	match state:
 		S.PATROL:
 			var to_c := patrol_center - global_position
-			if to_c.length() > 900.0:
+			if civilian and to_c.length() < 140.:
+				throttle = 0.
+				linear_velocity *= exp(-delta * 1.3)
+			elif civilian or to_c.length() > 900.0:
 				desired = to_c.normalized()
 			else:
 				desired = (-global_transform.basis.z).rotated(Vector3.UP, delta * 0.15)
-			throttle = 0.45
+			if not civilian: throttle = 0.45
 		S.ESCORT:
 			if escort and is_instance_valid(escort):
-				var slot := escort.global_position + escort.global_transform.basis.x * 60.0 + escort.global_transform.basis.y * 20.0
+				var row := float(1 + floori(formation_index / 2.) % 3)
+				var slot := escort.to_global(Vector3(_reserve_side * 64. * row, 22. * row, 43. * row))
 				var to_s := slot - global_position
 				desired = to_s.normalized() if to_s.length() > 30.0 else -escort.global_transform.basis.z
 				throttle = clampf(to_s.length() / 300.0, 0.3, 1.0)
 		S.PURSUE:
-			if target:
-				var standoff := target.global_position
-				if not _has_token:
-					# orbit at distance until a slot frees up
-					var off := (global_position - target.global_position).normalized().cross(Vector3.UP)
-					standoff = target.global_position + off * 700.0 + Vector3.UP * 120.0
-					_has_attack_permission()
-				desired = (standoff - global_position).normalized()
+			if is_instance_valid(target):
+				var to_target := target.global_position - global_position
+				var side := to_target.normalized().cross(Vector3.UP)
+				if side.length_squared() < .001: side = global_basis.x
+				# Reserve fighters orbit on separate inclined tracks. The track
+				# shrinks at range so a full wave can approach a moving target.
+				var lateral := side.normalized() * _reserve_side
+				var h := float(formation_index % 5 - 2) * 72.
+				var spacing := lerpf(590., 125., smoothstep(555., 1260., to_target.length()))
+				desired = (to_target + lateral * spacing + Vector3.UP * h).normalized()
 				throttle = 1.0
 		S.ATTACK:
-			if target:
+			if is_instance_valid(target) and _trackable(target):
 				_refresh_aim()
 				desired = (_aim_point - global_position).normalized()
 				throttle = clampf(global_position.distance_to(target.global_position) / 500.0, 0.35, 0.95)
 				var ang := (-global_transform.basis.z).angle_to(desired)
 				var d := global_position.distance_to(target.global_position)
-				if ang < deg_to_rad(4.0 + 8.0 * _acc) and d < ShipDB.weapon(edef.weapon).range:
-					want_fire = true
-				_try_missile(d, ang)
+				if _emp_t <= 0. and ang < deg_to_rad(12.) and _has_clear_shot():
+					want_fire = ang < deg_to_rad(4.0 + 8.0 * _acc) and d < ShipDB.weapon(edef.weapon).range
+					_try_missile(d, ang)
 		S.BREAK:
 			desired = _break_dir
 			throttle = 1.0
@@ -340,13 +380,19 @@ func _steer_and_fire(delta: float) -> void:
 	var fwd := -global_transform.basis.z
 	var ang_to := fwd.angle_to(desired)
 	var turn_speed: float = 1.6 * edef.turn
-	if ang_to > 0.001:
-		var axis := fwd.cross(desired)
-		if axis.length_squared() > 0.0001:
-			axis = axis.normalized()
-			var want_ang := axis * minf(ang_to * 3.0, turn_speed)
-			angular_velocity = angular_velocity.lerp(want_ang, 1.0 - exp(-7.0 * delta))
-	# roll to keep target upright-ish
+	var axis := fwd.cross(desired)
+	# Straight astern has no unique rotation axis. Pick a side consistently
+	# rather than losing all steering authority in the most urgent turn.
+	if axis.length_squared() < .000001:
+		axis = global_basis.y * _reserve_side if ang_to > PI*.5 else Vector3.ZERO
+	var want_ang := axis.normalized() * minf(ang_to * 3.0, turn_speed)
+	# Bank into lateral acceleration, relaxing to the local horizon on exit.
+	var horizon := Vector3.UP.slide(fwd)
+	if horizon.length_squared() > .08:
+		var bank := global_basis.y.signed_angle_to(horizon.normalized(), fwd)
+		var lean := clampf(desired.dot(global_basis.x)*1.5, -.84, .84)
+		want_ang += fwd * clampf(wrapf(bank+lean, -PI, PI)*2.1, -1.5, 1.5)
+	angular_velocity = angular_velocity.lerp(want_ang, 1.0 - exp(-7.0 * delta))
 	# thrust
 	var max_spd: float = edef.speed
 	linear_velocity += (-global_transform.basis.z) * edef.accel * throttle * delta
@@ -359,6 +405,15 @@ func _steer_and_fire(delta: float) -> void:
 	if _emp_t > 0.0:
 		want_fire = false
 	weapons.process_fire(delta, want_fire, (_aim_point - global_position).normalized() if want_fire else -global_transform.basis.z)
+
+func _has_clear_shot() -> bool:
+	if _sight_refresh > 0.: return _clear_shot
+	_sight_refresh = .085
+	var query := PhysicsRayQueryParameters3D.create(global_position, target.global_position, 1|2|4|8)
+	query.exclude = [get_rid()]
+	var hit := get_world_3d().direct_space_state.intersect_ray(query)
+	_clear_shot = hit.is_empty() or hit.collider == target or target.is_ancestor_of(hit.collider)
+	return _clear_shot
 
 func _refresh_aim() -> void:
 	if _aim_refresh > 0.0 or target == null:
@@ -396,10 +451,20 @@ func _avoid(desired: Vector3, delta: float) -> Vector3:
 	var ahead := global_position + motion_dir * clampf(linear_velocity.length() * 1.8, 60.0, 280.0)
 	var q := PhysicsRayQueryParameters3D.create(global_position, ahead)
 	q.exclude = [get_rid()]
-	q.collision_mask = 2 | 4 | 8
+	q.collision_mask = 1 | 2 | 4 | 8
 	var hit := space.intersect_ray(q)
 	if hit:
 		var away: Vector3 = hit.normal
+		# Fighters need much less room than a rock or frigate. Ignore a
+		# departing wingman and bias tangent to the obstacle on a head-on.
+		if hit.collider is Combatant and (hit.collider.collision_layer & 1) != 0:
+			var closing: float = (linear_velocity-hit.collider.linear_velocity).dot(motion_dir)
+			var separation: float = global_position.distance_to(hit.position)
+			if separation > clampf(24.+closing*.66, 24., 148.):
+				_avoid_push = Vector3.ZERO
+				return desired
+		if away.dot(motion_dir) < -.85:
+			away = away * .28 + global_basis.x
 		if away.length_squared() < 0.1:
 			away = global_transform.basis.y
 		_avoid_push = away.normalized()

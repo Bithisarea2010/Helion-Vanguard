@@ -20,11 +20,10 @@ uniform float power : hint_range(0.0, 2.0) = 1.0;
 uniform float seed = 0.0;
 
 varying float v_t;
-varying vec3 v_normal;
+
 
 void vertex() {
 	v_t = clamp(VERTEX.y + 0.5, 0.0, 1.0);
-	v_normal = NORMAL;
 }
 
 void fragment() {
@@ -36,7 +35,7 @@ void fragment() {
 	float turb = 0.55 + 0.45 * (a * 0.6 + b * 0.4);
 	// only the grazing shell shows; the middle of the cone would otherwise fog
 	// the plume it is supposed to be sitting outside of
-	float graze = 1.0 - abs(dot(normalize(v_normal), normalize(VIEW)));
+	float graze = 1.0 - abs(dot(NORMAL, normalize(VIEW)));
 	float shell = graze * graze;
 	// hottest at the throat, gone by the tail
 	float along = (1.0 - smoothstep(0.05, 0.85, t));

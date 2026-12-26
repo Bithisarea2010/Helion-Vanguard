@@ -5,9 +5,14 @@ extends Node
 var passed := 0
 var failed := 0
 var master_peak_db := -100.0
-const OUT := "res://docs/evidence/quality-2026-09-13/after/final/"
+var output := "/tmp/helion-v2-evidence/fight/"
 
 func _ready() -> void:
+	add_child(preload("res://tests/RenderChecks.gd").new())
+	Game._hermetic = true
+	for arg in OS.get_cmdline_user_args():
+		if arg.begins_with("--shotdir="): output = arg.get_slice("=",1).trim_suffix("/")+"/"
+	DirAccess.make_dir_recursive_absolute(output)
 	process_mode = Node.PROCESS_MODE_ALWAYS
 	_start.call_deferred()
 
@@ -41,7 +46,7 @@ func tap(action: String) -> void:
 func capture(label: String) -> void:
 	await RenderingServer.frame_post_draw
 	var image := get_viewport().get_texture().get_image()
-	check(image != null and image.save_png(OUT + label + ".png") == OK, "screenshot " + label)
+	check(image != null and image.save_png(output + label + ".png") == OK, "screenshot " + label)
 
 func launch(id: String) -> Node:
 	var started := Time.get_ticks_msec()
@@ -61,7 +66,7 @@ func launch(id: String) -> Node:
 
 func _start() -> void:
 	reparent(Game)
-	get_tree().create_timer(240.0, true, false, true).timeout.connect(func():
+	get_tree().create_timer(420.0, true, false, true).timeout.connect(func():
 		check(false, "integration watchdog expired")
 		finish())
 	var battle := await launch("training")
@@ -85,12 +90,19 @@ func _start() -> void:
 	await capture("cockpit")
 	await tap("photo_mode")
 	check(get_tree().paused and battle.player.model_root.visible, "photo input from cockpit reveals ship")
+	check(not battle.hud.visible and battle.cam_rig.global_position.distance_to(battle.player.global_position)>10., "clear film gate outside canopy")
+	await tap("ui_accept")
+	await pause_for(.15)
+	check(battle.cam_rig.last_photo!="" and FileAccess.file_exists(battle.cam_rig.last_photo),"sortie photo saved")
+	var film: String = battle.cam_rig.last_photo
 	await tap("photo_mode")
+	check(battle.hud.visible, "restore live combat instruments")
 	check(not get_tree().paused and not battle.player.model_root.visible, "photo input restores cockpit")
 	for i in 3:
 		await tap("camera_cycle")
 	# Physical ring aperture, tested against the actual PhysicsServer shapes.
 	await get_tree().physics_frame
+	check(battle.relay.encoder and battle.relay.status, "physical encoder with independent guidance lights")
 	var pos: Vector3 = battle.relay.global_position
 	var space: PhysicsDirectSpaceState3D = battle.get_world_3d().direct_space_state
 	var q := PhysicsRayQueryParameters3D.create(pos + Vector3(0, 0, 40), pos - Vector3(0, 0, 40), 2)
@@ -106,6 +118,8 @@ func _start() -> void:
 	await pause_for(3.2)
 	Input.action_release("thrust_forward")
 	check(battle.relay.traversed and battle.score >= 150, "real flight through relay awards one navigation bonus")
+	var light: Color = battle.relay.status.get_shader_parameter("emission_color")
+	check(light.g>light.b and light.g>light.r, "encoder acknowledges passage")
 	# Staggered formation creation must leave ALL practice drones passive.
 	battle.player.global_position = Vector3(0, 0, -2600)
 	battle.player.linear_velocity = Vector3.ZERO
@@ -136,6 +150,18 @@ func _start() -> void:
 			return
 		await pause_for(0.6)
 		check(battle.player.alive and battle.player.weapons != null and battle.hud.visible, "playable state " + id)
+		if id == "fleet_action" or id == "instant_action":
+			await tap("tactical_map")
+			check(battle.hud.show_tacmap,"live tactical scope "+id)
+			await tap("cycle_target")
+			var chosen: Node3D = battle.player.target
+			check(is_instance_valid(chosen) and chosen in battle.priority_contacts(), "scope selects physical target "+id)
+			var prior: int = battle.hud.range_index
+			await tap("target_crosshair")
+			check(battle.hud.range_index!=prior and chosen==battle.player.target, "range independent of lock "+id)
+			await capture("scope-"+id)
+			await tap("tactical_map")
+			check(not battle.hud.show_tacmap and not get_tree().paused,"return to sortie "+id)
 		if id == "survival":
 			battle._spawn_cd = 0.0
 			await pause_for(0.4)
@@ -164,7 +190,7 @@ func _start() -> void:
 			await pause_for(0.2)
 			await capture("hud-960x540")
 			get_window().size = Vector2i(1280, 720)
-	for ship_id in ["vanguard", "peregrine", "aegis"]:
+	for ship_id in ShipDB.SHIPS:
 		Game.save.selected_ship = ship_id
 		battle = await launch("instant_action")
 		if battle == null:
@@ -172,8 +198,30 @@ func _start() -> void:
 		battle._autotest = true
 		await pause_for(5.0)
 		check(battle.player.alive and battle.shots_fired > 0, "new hull flies and fires: " + ship_id)
-		check(battle.player.model_root.find_children("*", "MeshInstance3D", true, false).size() == 8,
-			"new hull imports eight material batches: " + ship_id)
+		var surfaces := 0
+		var triangles := 0
+		var covered := true
+		var crew_triangles := 0
+		var new_hull := battle.player.model_root.find_child("CombatMk2*",true,false)!=null
+		for member: MeshInstance3D in battle.player.model_root.find_children("*","MeshInstance3D",true,false):
+			if member.name=="CombatPilot":
+				for i in member.mesh.get_surface_count():
+					crew_triangles += member.mesh.surface_get_array_index_len(i)/3
+					var paint := member.get_active_material(i) as BaseMaterial3D
+					covered = covered and paint!=null and paint.vertex_color_use_as_albedo
+				continue
+			surfaces += member.mesh.get_surface_count()
+			for i in member.mesh.get_surface_count():
+				triangles += member.mesh.surface_get_array_index_len(i)/3
+				covered = covered and member.get_active_material(i) is ShaderMaterial
+		check(new_hull and crew_triangles>=39000 and crew_triangles<=40000, "seated Pathfinder: "+ship_id)
+		check(surfaces>=15 and surfaces<=18 and triangles>=49000 and triangles<=129000 and covered, "finished combat airframe: %s (%d surfaces, %d tris)" % [ship_id,surfaces,triangles])
+		var spec: Dictionary = ShipDB.SHIPS[ship_id]
+		check(battle.player._plumes.size()==spec.thrusters.size(),"engine count: "+ship_id)
+		for index in battle.player._plumes.size():
+			var plume: ExhaustPlume = battle.player._plumes[index]
+			var origin: Vector3 = spec.thrusters[index]+Vector3.BACK*spec.nozzle.x
+			check(plume._nozzle.distance_to(origin)<.001 and absf(plume._base_rad-spec.nozzle.y)<.001,"engine exit %s #%d" % [ship_id,index])
 		await capture(ship_id + "-combat")
 		battle._autotest = false
 		battle.cam_rig.toggle_photo()
@@ -191,6 +239,21 @@ func _start() -> void:
 		await get_tree().process_frame
 	check(not SceneFlow._active, "return to main menu completes")
 	await capture("main-menu")
+	var journal := ExplorationJournal.new(false)
+	journal.photograph(film,"Combat","SF-7 Vanguard")
+	get_tree().current_scene._show_log(journal)
+	await pause_for(.3)
+	var archive: FlightLog = get_tree().current_scene.flight_log
+	check(archive.album and archive.album.photo.texture and archive.album.current==0,"sortie accessible from flight deck")
+	await capture("sortie")
+	archive.enlarge.pressed.emit()
+	await pause_for(.3)
+	check(not archive.index.visible and get_viewport().get_visible_rect().grow(1.).encloses(archive.album.photo.get_global_rect()),"enlarged photograph fits")
+	await capture("full-screen")
+	await tap("pause")
+	check(archive.index.visible,"return to album")
+	await tap("pause")
+	check(not get_tree().current_scene.flight_log,"return from records")
 	get_tree().current_scene._show_hangar()
 	await pause_for(0.2)
 	await capture("eight-ship-hangar")
@@ -200,5 +263,5 @@ func finish() -> void:
 	print("[AUDIO] live master peak %.2f dBFS" % master_peak_db)
 	check(master_peak_db > -60.0 and master_peak_db <= 0.0, "live mix produces non-clipping output")
 	print("[PLAYTEST] pass=%d fail=%d" % [passed, failed])
-	Game.prepare_shutdown()
+	await Game.finish_benchmark()
 	get_tree().quit(0 if failed == 0 else 1)

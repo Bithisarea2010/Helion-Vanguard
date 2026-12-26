@@ -7,7 +7,6 @@ static var _ring_tex: GradientTexture2D = null
 static var _ball_mesh: SphereMesh = null
 static var _fire_shader: Shader = null
 static var _quad_mesh: QuadMesh = null
-static var _scar_tex: GradientTexture2D = null
 static var _live_muzzle_lights := 0
 static var _live_impact_marks := 0
 static var _live_arc_bolts := 0
@@ -45,7 +44,6 @@ static func clear_caches() -> void:
 	_ball_mesh = null
 	_fire_shader = null
 	_quad_mesh = null
-	_scar_tex = null
 	_live_explosions = 0
 	_live_muzzle_lights = 0
 	_live_impact_marks = 0
@@ -472,35 +470,12 @@ static func impact(parent: Node, pos: Vector3, color: Color, big := false) -> vo
 	var n := int((8 if not big else 16) * float(Game.preset().particles))
 	spark_burst(parent, pos, Vector3.UP, n, color, 6.0, 18.0, 0.15, 0.35, 180.0)
 
-static func _scar_texture() -> GradientTexture2D:
-	if _scar_tex == null:
-		var g := Gradient.new()
-		g.set_color(0, Color(1, 1, 1, 0.95))
-		g.add_point(0.32, Color(1, 1, 1, 0.78))
-		g.add_point(0.68, Color(1, 1, 1, 0.20))
-		g.set_color(1, Color(1, 1, 1, 0.0))
-		_scar_tex = GradientTexture2D.new()
-		_scar_tex.gradient = g
-		_scar_tex.fill = GradientTexture2D.FILL_RADIAL
-		_scar_tex.fill_from = Vector2(0.5, 0.5)
-		_scar_tex.fill_to = Vector2(0.98, 0.5)
-		_scar_tex.width = 128
-		_scar_tex.height = 128
-	return _scar_tex
-
-static func _scar_material(kind: String) -> StandardMaterial3D:
+static func _scar_material(kind: String) -> ShaderMaterial:
 	var key := "scar_" + kind
-	if _mat_cache.has(key):
-		return _mat_cache[key]
-	var m := StandardMaterial3D.new()
-	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	m.cull_mode = BaseMaterial3D.CULL_DISABLED
-	m.albedo_texture = _scar_texture()
-	m.albedo_color = Color(0.045, 0.025, 0.015, 0.82) if kind == "rock" \
-		else Color(0.025, 0.018, 0.016, 0.88)
-	m.disable_receive_shadows = true
-	m.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED
+	if _mat_cache.has(key): return _mat_cache[key]
+	var m := ShaderMaterial.new()
+	m.shader = preload("res://shaders/impact.gdshader")
+	m.set_shader_parameter("stone", 1.0 if kind == "rock" else 0.0)
 	_mat_cache[key] = m
 	return m
 
@@ -518,23 +493,25 @@ static func surface_scar(parent: Node3D, pos: Vector3, normal: Vector3,
 	mi.mesh = quad_mesh()
 	mi.material_override = _scar_material(kind)
 	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	mi.scale = Vector3.ONE * size
 	mi.visibility_range_end = 1800.0
 	mi.visibility_range_end_margin = 120.0
 	parent.add_child(mi)
 	var up := Vector3.UP if absf(normal.dot(Vector3.UP)) < 0.95 else Vector3.RIGHT
-	# QuadMesh faces +Z; Basis.looking_at(-normal) points +Z along the normal.
-	mi.global_transform = Transform3D(Basis.looking_at(-normal, up),
-		pos + normal * maxf(size * 0.018, 0.012))
+	var frame := Basis.looking_at(-normal, up).scaled(Vector3.ONE * size)
+	# Scale belongs in the final basis. Assigning a fresh transform after
+	# setting scale silently reset large blasts and pinpricks to one metre.
+	mi.global_transform = Transform3D(frame, pos + normal * maxf(size * 0.012, 0.009))
+	mi.set_instance_shader_parameter("pattern", float(mi.get_instance_id()%403)*.41)
 	_live_impact_marks += 1
-	var tree := parent.get_tree()
-	var fade := tree.create_tween()
-	fade.tween_interval(maxf(life - 1.5, 0.1))
-	fade.tween_property(mi, "transparency", 1.0, 1.5)
-	var mid := mi.get_instance_id()
-	tree.create_timer(life + 0.1, true, false, true).timeout.connect(func():
-		_live_impact_marks = maxi(_live_impact_marks - 1, 0)
-		_free_by_id(mid))
+	mi.tree_exiting.connect(func():
+		_live_impact_marks = maxi(_live_impact_marks - 1, 0), CONNECT_ONE_SHOT)
+	# A node-bound tween stops with the mission clock and dies with the hull.
+	var fade := mi.create_tween()
+	var cool := minf(1.7 if kind == "metal" else .91, life*.6)
+	fade.tween_method(func(t: float): mi.set_instance_shader_parameter("heat", t), 1., 0., cool).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+	fade.tween_interval(maxf(life-cool-1.5, 0.))
+	fade.tween_property(mi, "transparency", 1.0, minf(life-cool, 1.5))
+	fade.tween_callback(mi.queue_free)
 
 ## Sparks/dust + a persistent mark for any repeatable surface hit.
 static func surface_impact(fx_parent: Node, attach_to: Node3D, pos: Vector3,

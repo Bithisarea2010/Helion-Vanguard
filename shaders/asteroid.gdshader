@@ -1,163 +1,278 @@
 shader_type spatial;
-render_mode cull_back, specular_schlick_ggx;
-// Helion Vanguard — shared asteroid surface. One material for all four rock
-// variants, with procedural object-space detail so 1,280-triangle rocks read as
-// pitted, cratered stone up close and still hold a silhouette at 3 km.
-//
-// All added cost is per-pixel ALU, which this game has in abundance: profiling
-// showed frame time is CPU-bound and identical at 640x360 and 1920x1080.
-//
-// Per-instance variation comes through INSTANCE_CUSTOM, which AsteroidField
-// packs as (hue roll, brightness roll, crater seed, ice roll). Without it 1,700
-// rocks cut from four meshes read as four rocks repeated 425 times.
+render_mode cull_back, diffuse_burley, specular_schlick_ggx;
 
-uniform sampler2D albedo_tex : source_color, filter_linear_mipmap_anisotropic;
-uniform vec3 tint : source_color = vec3(0.70, 0.66, 0.61);
-uniform vec3 cavity_tint : source_color = vec3(0.20, 0.17, 0.15);
-uniform vec3 warm_tint : source_color = vec3(0.78, 0.58, 0.40);   // iron-rich rock
-uniform vec3 cold_tint : source_color = vec3(0.56, 0.60, 0.68);   // grey-blue silicate
-uniform vec3 ice_tint : source_color = vec3(0.82, 0.90, 1.00);    // volatile deposits
-uniform float detail_scale = 1.1;
-uniform float detail_strength : hint_range(0.0, 3.0) = 1.35;
-uniform float crater_strength : hint_range(0.0, 2.0) = 1.0;
-uniform float rim_strength : hint_range(0.0, 4.0) = 0.9;
-uniform vec3 rim_color : source_color = vec3(0.30, 0.42, 0.72);
-uniform float fill_light : hint_range(0.0, 1.0) = 0.16;  // keeps unlit sides readable
-uniform float fade_start = 700.0;   // procedural detail fades out past this
-uniform float fade_end = 2600.0;
+// Four separate impact surfaces share one indexed sphere. All offsets are
+// in the asteroid's own frame, including the roots of the mineral clusters.
+uniform sampler2D aggregate : filter_linear_mipmap, repeat_enable;
+uniform sampler2D slopes : filter_linear_mipmap, repeat_enable;
+uniform int quality = 1;
+uniform int level = 0;
+uniform float gate = 0.;
+uniform float magnification = 570.;
 
-varying vec3 v_obj;
-varying float v_freq;
-varying vec4 v_inst;
+varying vec3 body;
+varying flat mat3 frame;
+varying vec3 stone_normal;
+varying flat vec4 rolls;
+varying flat vec3 local_eye;
+varying flat float radius;
+varying vec4 province;
 
-float hash13(vec3 p) {
-	p = fract(p * 0.1031);
-	p += dot(p, p.zyx + 31.32);
-	return fract((p.x + p.y) * p.z);
-}
-
-float vnoise(vec3 p) {
-	vec3 i = floor(p);
-	vec3 f = fract(p);
-	f = f * f * (3.0 - 2.0 * f);
-	return mix(mix(mix(hash13(i), hash13(i + vec3(1, 0, 0)), f.x),
-		mix(hash13(i + vec3(0, 1, 0)), hash13(i + vec3(1, 1, 0)), f.x), f.y),
-		mix(mix(hash13(i + vec3(0, 0, 1)), hash13(i + vec3(1, 0, 1)), f.x),
-		mix(hash13(i + vec3(0, 1, 1)), hash13(i + vec3(1, 1, 1)), f.x), f.y), f.z);
-}
-
-float fbm4(vec3 p) {
-	float a = 0.5;
-	float r = 0.0;
-	for (int i = 0; i < 4; i++) {
-		r += a * vnoise(p);
-		p = p * 2.07 + vec3(5.1);
-		a *= 0.5;
+vec3 unpack_normal(vec2 uv) {
+	vec2 f = uv*2.-1.;
+	vec3 n = vec3(f,1.-abs(f.x)-abs(f.y));
+	if (n.z<0.) {
+		n.xy = (1.-abs(n.yx))*(step(vec2(0.),f)*2.-1.);
 	}
-	return r;
+	return normalize(n);
 }
 
-// Bowl-shaped craters on a jittered lattice. One cell plus its 8 in-plane
-// neighbours would be a full Worley pass; sampling only the nearest cell and
-// its 2x2x2 corner set keeps it to 8 hashes and the artefacts fall below the
-// noise floor once the fbm is layered on top.
-float craters(vec3 p, float seed) {
-	vec3 i = floor(p);
-	vec3 f = p - i;
-	float acc = 0.0;
-	for (int k = 0; k < 8; k++) {
-		vec3 o = vec3(float(k & 1), float((k >> 1) & 1), float((k >> 2) & 1));
-		vec3 c = i + o;
-		vec3 jitter = vec3(hash13(c + seed), hash13(c + seed + 17.0), hash13(c + seed + 39.0));
-		float d = length(f - o - (jitter - 0.5) * 0.75);
-		// only about a third of cells actually hold a crater
-		float present = step(0.63, hash13(c + seed + 71.0));
-		float r = mix(0.18, 0.46, hash13(c + seed + 5.0));
-		float t = clamp(d / r, 0.0, 1.0);
-		// floor -> wide low ejecta rim -> flat. Both terms reach exactly 0 at
-		// t = 1, so SUMMING overlapping craters stays continuous.
-		//
-		// Picking the nearest crater instead (the obvious implementation) is
-		// not: the winner flips between adjacent pixels, and since the bump
-		// normal comes from dFdx/dFdy of this height, that step became an
-		// infinite gradient — a hard dark circle outlining every crater, which
-		// read as decals stamped on the rock rather than as dents in it.
-		acc += present * (-(1.0 - t * t) * 0.75
-			+ smoothstep(0.45, 0.9, t) * (1.0 - smoothstep(0.9, 1.0, t)) * 0.3);
-	}
-	return acc;
+vec3 history_normal(int index, vec4 a, vec4 b) {
+	vec4 pair = index<2 ? a : b;
+	return unpack_normal((index & 1)==0 ? pair.xy : pair.zw);
+}
+
+vec4 inherited_surface(float sample_value) {
+	float bits = floor(sample_value*16777216.);
+	vec2 uv = vec2(mod(bits,256.),mod(floor(bits/256.),256.));
+	return vec4(unpack_normal(uv/255.),floor(bits/65536.)/255.);
 }
 
 void vertex() {
-	v_obj = VERTEX;
-	// MultiMesh bakes each rock's scale into the model matrix. Scaling the noise
-	// frequency by it keeps crater size roughly constant in world space, so a
-	// 60 m boulder does not look like a smeared copy of a 2 m pebble.
-	float inst_scale = length(MODEL_MATRIX[0].xyz);
-	v_freq = detail_scale * mix(1.0, inst_scale, 0.8);
-	v_inst = INSTANCE_CUSTOM;
+	float encoded = INSTANCE_CUSTOM.r*4.;
+	rolls = vec4(fract(encoded),INSTANCE_CUSTOM.gba);
+	int first = min(3,int(floor(encoded)));
+	int other = (first+1+int(floor(rolls.y*2.999))) & 3;
+	float weight = .024+.384*rolls.z*rolls.z;
+	float shell = mix(CUSTOM0[first],CUSTOM0[other],weight);
+	vec3 na = history_normal(first,CUSTOM1,CUSTOM2);
+	vec3 nb = history_normal(other,CUSTOM1,CUSTOM2);
+	vec3 normal = normalize(mix(na,nb,weight));
+	float cavity = mix(COLOR[first],COLOR[other],weight);
+
+	radius = length(MODEL_MATRIX[0].xyz);
+	// Shadow passes must see the same surface as the player's camera.
+	float distance_to_eye = distance(MAIN_CAM_INV_VIEW_MATRIX[3].xyz,MODEL_MATRIX[3].xyz);
+	float pixels = magnification*radius/max(.01,distance_to_eye);
+	float clast = step(1.,UV2.y);
+	float detail = 1.;
+	if (level>0) {
+		// New vertices start on the straight edge of their parent and
+		// separate only as they resolve. The CPU keeps a hysteresis band.
+		detail = smoothstep(gate,gate*1.47,pixels);
+		float delta = mix(CUSTOM3[first],CUSTOM3[other],weight);
+		shell += ((delta*255.-128.)/768.)*(1.-detail);
+		if (detail<.999 && clast<.5) {
+			vec4 before = vec4(UV,UV2);
+			vec4 prev = mix(inherited_surface(before[first]),inherited_surface(before[other]),weight);
+			normal = normalize(mix(prev.xyz,normal,detail));
+			cavity = mix(prev.w,cavity,detail);
+		}
+	}
+	vec3 offset = clast*vec3(UV,UV2.x);
+	vec3 point = (VERTEX-offset)*shell;
+	float crystal = step(20.,UV2.y);
+	if (clast>.5) {
+		float born = floor(mod(UV2.y,10.))-2.;
+		float grow = born>float(level)-.5 ? detail : 1.;
+		float joint = fract(UV2.y+rolls.z*.781);
+		float strength = mix(.66,1.,joint);
+		if (crystal>.5) {
+			strength *= mix(.37,1.,smoothstep(.66,.79,rolls.w));
+		}
+		point += offset*(grow*strength);
+		normal = NORMAL;
+		cavity = .58+.38*(joint-.5);
+	}
+	vec3 stretch = vec3(.981)+.038*rolls.zyx;
+	point *= stretch;
+	stone_normal = normalize(normal/stretch);
+	province = vec4(cavity,clast,crystal,dot(offset,VERTEX-offset)*58.);
+	NORMAL = stone_normal;
+	VERTEX = point;
+	body = point*radius;
+	frame = mat3(MODELVIEW_MATRIX)/radius;
+	local_eye = -MODELVIEW_MATRIX[3].xyz*mat3(MODELVIEW_MATRIX)/max(.001,radius);
+}
+
+// Each sample combines fractured rock height, distance to a fault, matrix
+// colour and grain size. Filter in metres on the surface, even on a giant.
+vec4 triplanar(vec3 p, vec3 w, float lod) {
+	vec4 data = vec4(0.);
+	if (w.x>.002) {data += w.x*textureLod(aggregate,p.yz,lod);}
+	if (w.y>.002) {data += w.y*textureLod(aggregate,p.zx,lod);}
+	if (w.z>.002) {data += w.z*textureLod(aggregate,p.xy,lod);}
+	return data;
+}
+
+// Intersect the ray with a small relief slab at close range. Coordinates
+// are continuous over the three projections, including at a cube diagonal.
+vec3 relief(vec3 p, vec3 w, vec3 n, float lod, float resolve) {
+	vec3 v = normalize(local_eye-body);
+	float facing = max(0.,dot(n,v));
+	vec3 delta = (v-n*facing)*(.013*resolve/max(.28,facing));
+	int steps = quality>=4 ? 12 : (quality>=3 ? 8 : 5);
+	float before = 1.;
+	float start = .95;
+	for (int i=1;i<=12;i++) {
+		if (i>steps) {break;}
+		float depth = .95-.92*float(i)/float(steps);
+		float gap = depth-triplanar(p+delta*(depth-.51),w,lod).r;
+		if (gap<=0.) {
+			float at = mix(start,depth,before/max(.001,before-gap));
+			return p + delta*(at-.51);
+		}
+		before = gap;
+		start = depth;
+	}
+	return p-delta*.48;
+}
+
+// Signed surface gradients share the triplanar projections. They are
+// prefiltered over progressively larger footprints during the bake.
+vec2 rate(vec2 uv, float lod) {
+	return textureLod(slopes,uv,lod).rg*255.-128.;
+}
+
+vec3 slope(vec3 p, vec3 w, float lod) {
+	vec3 g = vec3(0.);
+	if (w.x>.002) {g.yz += w.x*rate(p.yz,lod);}
+	if (w.y>.002) {g.zx += w.y*rate(p.zx,lod);}
+	if (w.z>.002) {g.xy += w.z*rate(p.xy,lod);}
+	return g;
 }
 
 void fragment() {
-	// per-rock mineral mix, so neighbouring rocks are not the same grey
-	vec3 mineral = mix(cold_tint, warm_tint, v_inst.x);
-	// keep the variation subtle: at 0.75 blend and 1.55 gain the rocks read as
-	// tinted plastic instead of as stone that happens to differ slightly
-	vec3 base = texture(albedo_tex, UV).rgb * tint * mix(vec3(1.0), mineral * 1.45, 0.4);
-	base *= 0.82 + 0.34 * v_inst.y;
-	float dist = length(VERTEX);
-	float detail_fade = 1.0 - smoothstep(fade_start, fade_end, dist);
-	vec3 n = normalize(NORMAL);
-	if (detail_fade > 0.002) {
-		float seed = v_inst.z * 64.0;
-		vec3 q = v_obj * v_freq;
-		// ONE height evaluation. The first version of this shader sampled the
-		// field four times (value + three offsets) to build a gradient;
-		// asteroids cover most of the screen in the belt missions, so that was
-		// the single most expensive thing in the frame. Screen-space
-		// derivatives of one sample give the same bump for the cost of a
-		// quad-neighbour fetch (Mikkelsen surface gradients).
-		vec3 warp = vec3(vnoise(q * 0.5 + seed), vnoise(q * 0.5 + seed + 3.3),
-			vnoise(q * 0.5 + seed + 7.7)) - 0.5;
-		float rough_form = fbm4(q + warp * 1.6);
-		float crat = craters(q * 0.42 + seed, seed) * crater_strength;
-		float h0 = rough_form + crat * 0.55;
-		vec3 dpdx = dFdx(VERTEX);
-		vec3 dpdy = dFdy(VERTEX);
-		vec3 r1 = cross(dpdy, n);
-		vec3 r2 = cross(n, dpdx);
-		float det = dot(dpdx, r1);
-		vec3 sgrad = sign(det) * (dFdx(h0) * r1 + dFdy(h0) * r2);
-		n = normalize(abs(det) * n - (detail_strength * detail_fade * 0.5) * sgrad);
-		NORMAL = n;
-		// crater floors and cracks go dark and smooth; ejecta rims go pale and
-		// dusty, which is what actually sells the shape at a distance
-		float cav = smoothstep(0.62, 0.24, rough_form) + clamp(-crat, 0.0, 1.0) * 0.8;
-		cav = clamp(cav, 0.0, 1.0);
-		float rim_dust = clamp(crat, 0.0, 1.0);
-		float speck = vnoise(q * 7.0);
-		base = mix(base, base * cavity_tint * 2.2, cav * 0.5 * detail_fade);
-		base = mix(base, base * 1.35, rim_dust * 0.35 * detail_fade);
-		base *= 0.9 + 0.2 * speck * detail_fade;
-		// Volatile deposits, on a minority of rocks only, in broad patches. Two
-		// earlier masks failed here: high-frequency speckle made the belt look
-		// like blue-and-white camouflage, and the fbm form made it look flecked
-		// with bird droppings. Only a low-frequency field gives deposits.
-		float ice = smoothstep(0.86, 0.99, v_inst.w)
-			* smoothstep(0.46, 0.68, vnoise(q * 0.28 + seed));
-		base = mix(base, ice_tint * 0.7, ice * 0.25 * detail_fade);
-		ROUGHNESS = clamp(0.80 + 0.16 * (rough_form - 0.5) - 0.14 * cav - 0.2 * ice, 0.28, 1.0);
-	} else {
-		ROUGHNESS = 0.84;
+	vec3 axis = normalize(body);
+	vec3 rock_n = normalize(stone_normal);
+	vec3 w = abs(mix(axis,rock_n,.81));
+	w = w*w*w;
+	w /= max(.0001,w.x+w.y+w.z);
+	float pixel = max(length(dFdx(body)),length(dFdy(body)));
+	float footprint = max(.0001,pixel*512.);
+	float size = max(.01,radius);
+	float scale = clamp(.34*size,1.3,12.);
+	vec3 seed = vec3(rolls.x*7.7,rolls.y*6.8,rolls.z*9.1);
+	vec4 mass = triplanar(body/(size*2.35)+seed,w,max(1.7,log2(footprint/(size*2.35))));
+	vec4 slab = vec4(.53,.71,.475,.5);
+	vec4 gravel = slab;
+	vec4 fines = slab;
+	float proximity = 1.-smoothstep(.24,1.1,pixel);
+	float grain = 1.-smoothstep(.011,.097,pixel);
+	vec3 gradient = vec3(0.);
+	if (proximity>.001) {
+		float lod = max(0.,log2(footprint/scale));
+		vec3 rock = body/scale + seed.zxy + (mass.bgr-.5)*.014;
+		if (quality>=2 && pixel<.014 && level>=3) {
+			float resolve = 1.-smoothstep(.002,.014,pixel);
+			rock = relief(rock,w,rock_n,lod,resolve);
+		}
+		slab = triplanar(rock,w,lod);
+		gradient = .012*slope(rock,w,lod);
+		if (quality>0 && pixel<.24) {
+			vec3 p = body.yzx/.713+seed.yzx+(slab.bgr-.5)*.009;
+			float gravel_lod = max(0.,log2(footprint/.713));
+			gravel = triplanar(p,w.yzx,gravel_lod);
+			gradient += .017*slope(p,w.yzx,gravel_lod).zxy;
+		}
+		if (quality>1 && grain>.001) {
+			vec3 p = body.zxy/.117+seed;
+			float fines_lod = max(0.,log2(footprint/.117));
+			fines = triplanar(p,w.zxy,fines_lod);
+			gradient += .014*slope(p,w.zxy,fines_lod).yzx;
+		}
 	}
-	ALBEDO = base;
-	METALLIC = 0.0;
-	SPECULAR = 0.24;
-	// nebula-tinted rim so unlit silhouettes still separate from black space
-	// exponent 4, not 3: at 3 the tint crept well off the silhouette and washed
-	// whole faces of the big boulders blue
-	float fres = pow(1.0 - clamp(dot(n, VIEW), 0.0, 1.0), 4.0);
-	// plus a flat ambient term: the belt has one star and no bounce, so without
-	// it every rock facing away from it was a pure black hole in the frame
-	EMISSION = rim_color * fres * rim_strength * 0.35 + base * fill_light;
+
+	float color_roll = rolls.x;
+	float brightness = rolls.y;
+	float ore = smoothstep(.49,.81,color_roll);
+	float fire = smoothstep(.50,.557,rolls.w)*(1.-smoothstep(.627,.695,rolls.w));
+	float quartz = smoothstep(.645,.736,rolls.w)*(1.-smoothstep(.797,.883,rolls.w));
+	float ice_roll = smoothstep(.816,.93,rolls.w);
+	float cavity = clamp(province.x*.68 + mass.b*.32,0.,1.);
+	float fracture = min(mass.g,.94*slab.g+.06*mass.g);
+	// An inclined intrusion follows one long fault through the mass.
+	// Short subsidiary cracks split off along local block boundaries.
+	float width = max(pixel/size,.0018);
+	float fissure = 0.;
+	if (quality>0 && width<.043 && proximity>.001) {
+		vec3 bedding = normalize(fract(rolls.xyz*vec3(3.76,5.91,2.38)+rolls.wzy*.7)*2.-.999);
+		vec4 fold = triplanar(body/(size*4.6)+seed.zyx,w,4.);
+		float across = dot(body/size,bedding)-.71*(rolls.x-.5);
+		across += .92*(fold.b-.47)+.53*(fold.r-.59);
+		across += .216*(mass.b-.45)+.125*(mass.r-.53)+.029*(slab.b-.48);
+		float split = abs(across+.14*(fold.g-.53)+.088*(mass.b-.47)-.019*slab.b);
+		fissure = 1.-smoothstep(.0019,.0095+width,abs(across));
+		float branch = 1.-smoothstep(.0012,.0045+width,split);
+		fissure = max(fissure,branch*smoothstep(.30,.64,slab.b));
+		fissure *= 1.-smoothstep(.011,.043,width);
+		fissure *= .12+.88*smoothstep(.31,.54,.42*fold.b+.58*mass.b);
+	}
+	float fault = max(fissure,1.-smoothstep(.134,.363,fracture))*proximity;
+	float deep = max(fissure,1.-smoothstep(.067,.232,fracture))*proximity;
+	float dust = smoothstep(.28,.65,.52*mass.b+.29*mass.r+.19*slab.b);
+	float frost = ice_roll*(.17+.83*smoothstep(.35,.64,mass.b*.59+mass.r*.29+slab.b*.12));
+	float seam = max(.86*fissure,(.35+.65*dust)*fault)*(1.-fire);
+	float ferrite = seam*ore*(1.-quartz)*(1.-ice_roll);
+	float silica = quartz*seam;
+	float glint = smoothstep(.68,.89,fines.a+.047*gravel.a)*grain;
+
+	// Breccia, impact ejecta and iron oxides. Fracture fills share the
+	// physical seam profile with the diffuse, specular and height fields.
+	vec3 silicate = mix(vec3(.092,.105,.126),vec3(.178,.16,.135),brightness);
+	vec3 iron = mix(vec3(.112,.071,.055),vec3(.238,.129,.072),brightness);
+	vec3 stone = mix(silicate,iron,ore*.87);
+	stone = mix(stone,vec3(.052,.048,.052),fire*.89);
+	stone *= .66+.57*dust;
+	stone *= .74+.49*brightness;
+	stone *= clamp(.28+1.24*cavity,.42,1.38);
+	stone *= .65+.78*slab.b;
+	stone *= .45+1.16*gravel.b;
+	stone *= .49+.96*fines.a;
+	stone *= mix(1.,.51+1.05*fines.b,grain);
+	stone *= 1.-.54*fault;
+	stone += vec3(.047,.046,.039)*smoothstep(.63,.91,cavity);
+	stone = mix(stone,vec3(.49,.295,.131),ferrite*.87);
+	stone = mix(stone,vec3(.63,.54,.49),silica*.89);
+	vec3 ice = mix(vec3(.061,.164,.206),vec3(.32,.469,.558),dust);
+	ice *= .7+.47*slab.b+.19*gravel.a;
+	ice = mix(ice,vec3(.067,.234,.316),fault*.79);
+	stone = mix(stone,ice,frost);
+	float heat = fire*deep*max(.64*fissure,smoothstep(.36,.64,.37*slab.b+.63*mass.b));
+	float crystal = province.z;
+	float salt = crystal*clamp(quartz+ice_roll,0.,1.);
+	vec3 habit = mix(vec3(.326,.249,.373),vec3(.129,.312,.437),ice_roll);
+	float facing = clamp(dot(normalize(NORMAL),VIEW),0.,1.);
+	float tip = smoothstep(-.48,1.08,province.w);
+	habit *= .39+.49*slab.r+.28*gravel.a;
+	habit *= .43+.76*tip+.24*(1.-facing);
+	habit += (.023+.19*tip)*vec3(.86,.95,1.)*smoothstep(.47,.71,gravel.b);
+	stone = mix(stone,habit,salt*.94);
+	stone *= mix(1.,.51+.65*tip,province.y);
+	stone += vec3(.09,.086,.073)*glint*(.48+ferrite+quartz+frost);
+
+	// Geometric crater bowls take care of the silhouette. This relief is
+	// much shallower, from centimetre fissures down to millimetre grains.
+	vec3 n = normalize(NORMAL);
+	// Offset the lighting sample along the macroscopic stone normal,
+	// enough to clear the stair steps on a grazing shadow receiver.
+	LIGHT_VERTEX = VERTEX+n*min(.24,.018*size);
+	float bump = (.92-.31*province.y-.43*salt)*proximity;
+	vec3 g = frame*(gradient-dot(gradient,rock_n)*rock_n);
+	n = normalize(n-g*bump*inversesqrt(1.+.69*dot(g,g)));
+	NORMAL = n;
+	float micro = mix(.73,.942,gravel.a);
+	micro -= .39*ferrite + .24*silica + .38*frost + .17*glint;
+	float polished = crystal*(.68+.32*salt);
+	ROUGHNESS = clamp(mix(micro,.159+.23*gravel.a,polished),.12,.96);
+	METALLIC = clamp(.022+.084*ore+.73*ferrite+.23*glint*(1.-salt),0.,.86);
+	SPECULAR = clamp(.31+.24*salt+.21*frost,.28,.66);
+	AO = clamp(.49+.52*cavity+.21*mass.r-.34*deep,.26,1.);
+	AO_LIGHT_AFFECT = .48;
+	ALBEDO = max(stone*.85,vec3(.004));
+	vec3 lava = mix(vec3(.687,.064,.006),vec3(3.8,.695,.063),heat);
+	float fresnel = pow(1.-clamp(dot(n,VIEW),0.,1.),4.);
+	vec3 rim = mix(vec3(.036,.054,.087),vec3(.069,.145,.198),frost+salt*.43);
+	EMISSION = stone*(.065+.052*cavity) + rim*fresnel*(.32+.46*cavity);
+	EMISSION += heat*lava+salt*habit*(.043+.22*fresnel+.073*tip);
 }

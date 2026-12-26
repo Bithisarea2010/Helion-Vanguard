@@ -1,0 +1,74 @@
+# Planetfall 2.0.0 · Production record
+
+**Godot 4.7.2 stable** · Forward+ · Metal · Apple M1 with 8 GB of memory
+
+Planetfall integrates the original combat game and the expedition prototype. The main menu leads to independent combat and exploration scenes. They share flight controls, graphics settings, airframe families, instruments, photography and audio. The exploration scene retains the ship, its cabin and the astronaut while crossing the atmosphere and leaving the vehicle.
+
+## What changed
+
+* **Flight.** Two atmospheric worlds and an airless moon use inverse-square gravity. Winds alter the relative speed used for lift, drag and heating. Heating, hull temperature and entry effects track the flight. Gear, suspension and terrain clearance determine whether the ship settles. The pilot can interrupt guidance, walk the cabin, use the pressure lock, deploy the ramp and return to orbit.
+* **Worlds.** A double-precision origin and a moving local coordinate frame keep the surface usable at orbital distances. The terrain streamer keeps a parent patch in place until its children are ready. Walking, ship contact, plants and terrain draw on a shared seeded surface. Elysian's fjord leads to a dive site with a recoverable survey recorder and two photographable animal species.
+* **Vehicles and crew.** Eight fighter designs have separate survey builds. The cockpit has working avionics. Inspection cameras can frame the canopy, engine nozzles, weapons and landing gear. The articulated pressure suit has a close portrait view with a local reflection captured for the visor.
+* **Combat.** Formation flying, attack choices, evasion, turret arcs and projectile impacts use the rebuilt fleet. A pilot can select systems on the live tactical scope. The sortie report includes a map of the flight and events from the engagement. Operation Sunfall tracks resupply, objective destruction and extraction.
+
+[Flight guide](CONTROLS_FEATURES.md) · [Planet and weather systems](WORLDS.md) · [Model generators](MODELING.md) · [Build and test commands](BUILD.md)
+
+## Fresh source archive
+
+The game was imported into a clean directory from `git archive` without editor caches or the optional playlist. The content checker verified 114 SHA-256 digests. The 18 headless suites below ran at a fixed 60 Hz with `--defaults --original-score`. They passed **2,880 assertions with zero failures**.
+
+| Suite | Passed | Suite | Passed |
+| --- | ---: | --- | ---: |
+| RegressionSuite | 259 | ExploreMath | 48 |
+| CombatModels | 185 | CombatTactics | 98 |
+| DirectorProbe | 25 | FleetGeometry | 940 |
+| TurretProbe | 349 | AsteroidProbe | 67 |
+| GiantProbe | 17 | AirframePhysics | 112 |
+| FlightDynamics | 156 | BerthDynamics | 156 |
+| TransferTest | 66 | SuitDynamics | 255 |
+| OceanProbe | 39 | ReefGardenProbe | 73 |
+| WildlifeProbe | 17 | WeatherPhysics | 18 |
+
+Separately, eight headless PlanetProbe tours passed **682 assertions**. Each survey hull visited Elysian, Vesper and Selene. The 24 landings and return flights included different starting worlds and quality profiles. Headless results establish simulation and state transitions. The visual checks below required a renderer.
+
+## Rendered integration tests
+
+These checks ran in the Godot editor runtime during development. The [screenshots](evidence/planetfall/) are in-engine captures. Some use a controlled camera or staged encounter.
+
+| Sequence | Passed | Scope |
+| --- | ---: | --- |
+| Menu | 113 | Mode selection and navigation |
+| Hangar | 269 | Sixteen configurations and five inspection angles |
+| Combat | 146 | Ten operations, eight fighters, flight, weapons and tactical scope |
+| Sortie | 23 | Victory, defeat, debrief and replay |
+| Operation Sunfall | 54 | All twelve campaign stages including resupply and extraction |
+| Planet tour | 104 | Continuous three-world journey, walking, boarding and launch |
+| Cove study | 94 | Shore, swimming, scans, wildlife portraits and return |
+| Meridian | 42 | Docking and departure |
+| Controller | 36 | Simulated Godot events |
+| Visor | 32 | Reflection capture and portrait |
+| Weather | 33 | Weather changes in the rendered scene |
+
+The sortie and campaign tests place the ship at checkpoints, advance timer conditions and inject damage to exercise mission logic. They do not establish difficulty or a full unassisted win. Separate live combat runs exercised flight, targeting and projectile fire. The automated test profile avoids writing to a player's saves.
+
+## Distributed Mac application
+
+The build uses the arm64 release template. The export editor reported two ObjectDB instances at shutdown. The export completed, the extracted bundle matched its input byte for byte, and strict signature verification passed before and after archiving. The editor runtime then checked the packaged resource database independently and passed all **89** checks. The release executable was launched separately.
+
+In a 1280 × 720 window on **High** with 85% render scale, the Vanguard began 15,500 m above Elysian. The flight recorder measured peak speed of 1,350 m/s, a maximum skin temperature of 901 K and peak heat fraction of 0.166. Landing validation passed at 28.1 seconds of flight with 3.40 m of clearance at the reference point. Time to scene readiness was 49 seconds in this run. The settled view ran at approximately 34 fps. Image captures during approach can stall rendering.
+
+A separate run of the packaged app used the Instant Action bot. It reached the second wave and fired 173 shots by the last recorded sample. Seven screenshot readbacks and initial loading interrupted rendering. A second run without screenshots recorded 229 shots and cleared the hostile fighters in both waves. Both harnesses exited with status 0 on their wall-clock cutoffs. The remaining corvette objective prevents treating these timed runs as mission victories.
+
+## Cinema performance
+
+These separate measurements used 120 frames per fixed camera at **1280 × 720, Cinema, 100% render scale** on the same M1. Simulation was frozen during sampling. The numbers exclude scene loading and image readback. The harness continues to service streaming and lighting at each stationary viewpoint. They measure the cost of the visible scenes. Mission frame rates will vary.
+
+| Elysian view | Frames/s | Median frame | 95th percentile | Rendered triangles |
+| --- | ---: | ---: | ---: | ---: |
+| Valley reveal | 20.35 | 49.67 ms | 51.84 ms | 1,114,099 |
+| Parked ship | 14.67 | 67.91 ms | 74.05 ms | 6,688,418 |
+| Meadow | 20.12 | 49.61 ms | 53.99 ms | 3,077,430 |
+| Shore | 23.66 | 42.39 ms | 45.24 ms | 1,117,494 |
+| Forest | 19.72 | 50.46 ms | 55.11 ms | 2,973,153 |
+
+Start at **High** on this hardware. Cinema is useful for close photography when detail matters more than responsiveness. The scene and renderer can be more demanding at Retina resolutions. See [known limits](LIMITATIONS.md) for signing, platform coverage, controller testing and content scope.

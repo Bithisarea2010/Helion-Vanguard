@@ -1,17 +1,8 @@
 class_name ExhaustPlume
 extends MeshInstance3D
-## A single additive cone behind an engine nozzle, scaled by throttle.
-##
-## One mesh instance per engine, one draw call, no particle simulation and no
-## additive self-overdraw. `set_power()` is the only per-frame work and it just
-## writes a transform plus two shader uniforms.
-##
-## 1.2 additions:
-##   * a nozzle iris — the throat radius contracts with throttle and flares
-##     open under afterburner, so the engine has visible mechanical state
-##   * thrust vectoring via `set_vector()`: the cone gimbals with the pilot's
-##     pitch/yaw demand instead of staying welded to the hull axis
-##   * optional refractive heat wash (player ship, High/Ultra only)
+## Each engine has a capped local volume with a measured exit radius.
+## The shader integrates through it. The transform supplies all metre units.
+## Moving the nozzle directs the volume, including the faint hot wake.
 
 var _mat: ShaderMaterial
 var _base_len := 4.0
@@ -25,15 +16,16 @@ static func create(parent: Node3D, at: Vector3, glow: Color, radius := 0.45,
 		length := 4.0) -> ExhaustPlume:
 	var p := ExhaustPlume.new()
 	var cyl := CylinderMesh.new()
-	# mesh runs along +Y; after the +90 deg X rotation below, +Y maps to +Z,
-	# which is aft on these ships. Top == tail, so the top is the flared end.
-	cyl.top_radius = radius * 1.5
-	cyl.bottom_radius = radius * 0.42
+	# Local Y spans [-.5,.5]. The transform below rotates Y to aft and
+	# scales X/Z by the nozzle radius. Baking that radius into the mesh
+	# as well would square it, making small jets almost invisible.
+	cyl.top_radius = 1.65
+	cyl.bottom_radius = 1.65
 	cyl.height = 1.0
-	cyl.radial_segments = 14
-	cyl.rings = 1
-	cyl.cap_top = false
-	cyl.cap_bottom = false
+	cyl.radial_segments = 24
+	cyl.rings = 0
+	cyl.cap_top = true
+	cyl.cap_bottom = true
 	p.mesh = cyl
 	p._base_len = length
 	p._base_rad = radius
@@ -53,20 +45,13 @@ static func create(parent: Node3D, at: Vector3, glow: Color, radius := 0.45,
 	p.visible = false
 	return p
 
-## Screen-space refraction behind the throat. Deliberately opt-in: it is the only
-## effect in the game that samples the screen, so it is fitted to the player's
-## ship alone rather than to every hull in the fleet.
+## Low-amplitude shear layer with no framebuffer copy.
 func enable_haze() -> void:
 	if _haze != null or "--nohaze" in OS.get_cmdline_user_args():
 		return
 	var cyl := CylinderMesh.new()
-	# Radii are multiples of the base radius, exactly like the plume mesh — the
-	# per-frame transform then scales both by the same amount. Kept close to the
-	# plume's own width on purpose: a wide haze cone smears a visibly swirled
-	# copy of whatever is behind the ship across a third of the frame, which
-	# reads as a rendering fault rather than as hot air.
-	cyl.top_radius = _base_rad * 3.0
-	cyl.bottom_radius = _base_rad * 1.2
+	cyl.top_radius = 1.93
+	cyl.bottom_radius = 1.02
 	cyl.height = 1.0
 	cyl.radial_segments = 12
 	cyl.rings = 1
@@ -98,7 +83,7 @@ func set_power(power: float, boost := false) -> void:
 	# nozzle iris: the throat pinches as throttle comes up (higher exit velocity)
 	# and flares open when the afterburner lights
 	var iris := lerpf(1.0, 0.72, power) * (1.30 if boost else 1.0)
-	var rad := _base_rad * (0.72 + power * 0.28) * iris
+	var rad := _base_rad * (0.71 + power * 0.29) * iris
 	# gimbal in the PARENT frame, then re-apply the mesh's own +90 deg X so the
 	# cone still runs aft rather than up
 	var basis := Basis(Vector3.RIGHT, _gimbal.x) * Basis(Vector3.UP, _gimbal.y) \

@@ -5,6 +5,8 @@ extends Combatant
 signal subsystem_destroyed(sub: Subsystem)
 signal capital_destroyed(ship)
 
+const HullProfile := preload("res://scripts/ships/CapitalHull.gd")
+
 const CAPS := {
 	"kraken": {"model": "res://assets/models/capital_kraken.glb", "hull": 2600.0,
 		"shield": 900.0, "regen": 18.0, "turret_wpn": "e_turret", "name": "VEX Kraken Corvette",
@@ -102,20 +104,25 @@ func _load_model() -> void:
 		"rim_strength": 0.8,
 		"detail_fade_end": 1400.0,
 	})
-	# main hull collision from big meshes; subsystems + mounts wired by name
+	var pivots := PackedVector3Array()
 	for child in inst.get_children():
 		var nm: String = child.name
 		if nm.begins_with("MOUNT"):
 			var t := Turret.new()
 			add_child(t)
-			t.position = (child as Node3D).position
+			t.transform = (child as Node3D).transform
+			# Source sockets on the ventral deck share the upper mounts'
+			# neutral rotation. Turn the whole base, including its hit box.
+			if t.position.y<0.: t.rotate_object_local(Vector3.BACK,PI)
 			t.build(battle, team, cdef.turret_wpn, self)
 			t.destroyed.connect(_on_sub_destroyed)
 			turrets.append(t)
+			pivots.append(t.position)
 		elif nm.begins_with("SUB_") and child is Node3D:
 			_wire_subsystem(child as Node3D, nm)
-		elif child is MeshInstance3D or child is Node3D:
-			_add_hull_collision(child)
+	# Separate permanent structure from removable systems. A bound around the
+	# entire silhouette would intercept direct fire over the open decks.
+	HullProfile.new().attach(self, cap_id, pivots)
 
 func _mesh_aabb(root: Node3D) -> AABB:
 	var aabb := AABB()
@@ -137,22 +144,9 @@ func _mesh_aabb(root: Node3D) -> AABB:
 		first = false
 	return aabb
 
-func _add_hull_collision(node: Node) -> void:
-	if not node is Node3D:
-		return
-	var aabb := _mesh_aabb(node as Node3D)
-	if aabb.size.length() < 1.0:
-		return
-	var cs := CollisionShape3D.new()
-	var box := BoxShape3D.new()
-	box.size = aabb.size * 0.85
-	cs.shape = box
-	cs.position = aabb.get_center()
-	add_child(cs)
-
 func _wire_subsystem(mesh_root: Node3D, nm: String) -> void:
 	var kind := "generic"
-	var label := nm.trim_prefix("SUB_")
+	var label := nm.trim_prefix("SUB_").capitalize()
 	for k in ["shieldgen", "shield", "reactor", "radar", "launcher", "hangar", "command", "engine"]:
 		if nm.to_lower().find(k) != -1:
 			kind = "shieldgen" if k == "shield" else k
@@ -162,15 +156,22 @@ func _wire_subsystem(mesh_root: Node3D, nm: String) -> void:
 	add_child(sub)
 	var aabb := _mesh_aabb(mesh_root)
 	sub.position = aabb.get_center()
-	sub.setup(kind, hp, self, label.capitalize().replace("_", " "))
+	var tags := {"shieldgen":"Shield generator", "launcher":"Launcher", "engine":"Engine"}
+	if tags.has(kind):
+		label = "%s %d"%[tags[kind],subs_alive(kind)+1]
+	elif kind!="generic": label = kind.capitalize()
+	sub.setup(kind, hp, self, label)
 	sub.mesh_node = mesh_root
 	sub.collision_layer = 4
 	sub.collision_mask = 0
-	var cs := CollisionShape3D.new()
-	var box := BoxShape3D.new()
-	box.size = aabb.size
-	cs.shape = box
-	sub.add_child(cs)
+	if cap_id == "sovereign" and kind == "reactor":
+		HullProfile.new().attach(sub, "reactor_ring")
+	else:
+		var cs := CollisionShape3D.new()
+		var box := BoxShape3D.new()
+		box.size = aabb.size
+		cs.shape = box
+		sub.add_child(cs)
 	sub.destroyed.connect(_on_sub_destroyed)
 	subsystems.append(sub)
 	match kind:
@@ -196,11 +197,13 @@ func notify_sub_hit(_sub: Subsystem, _dmg: float, pos: Vector3) -> void:
 func take_hit(dmg: float, pos: Vector3, dir: Vector3, pen := 0.2,
 		sh_mult := 1.0, hu_mult := 1.0, attacker: Node = null,
 	surface_normal := Vector3.ZERO) -> void:
+	if not alive:
+		return
 	if shield_pool_max > 0.0:
 		dmg = absorb_with_shield(dmg, pos, sh_mult)
 		if dmg <= 0.0:
 			return
-		# bastion hull is only killable through the reactor
+		# Heavy armour makes the exposed reactor the quickest way to destroy the hull.
 		if reactor and reactor.alive:
 			dmg *= 0.15
 	super.take_hit(dmg, pos, dir, pen, sh_mult, hu_mult, attacker, surface_normal)
@@ -271,7 +274,25 @@ func die(killer: Node = null) -> void:
 		return
 	dying = true
 	alive = false
-	# staged destruction sequence
+	targetable = false
+	collision_layer = 0
+	set_physics_process(false)
+	# Retire every target without emitting extra subsystem kill rewards.
+	for sub: Subsystem in subsystems:
+		sub.alive = false
+		sub.collision_layer = 0
+		sub.set_physics_process(false)
+	for gun in turrets:
+		gun.alive = false
+		gun.target = null
+		gun.collision_layer = 0
+		gun.set_physics_process(false)
+	# The mission can write its debrief this tick. Record the kill before
+	# scheduling any effects, while the actual attacker is still valid.
+	var killer_id := killer.get_instance_id() if is_instance_valid(killer) else 0
+	if is_instance_valid(battle) and battle.has_method("on_kill"):
+		battle.on_kill(self, killer)
+	# Store only the ID across the delay. A wingman can be freed first.
 	var seq := create_tween()
 	var steps := 6 if cap_id == "bastion" else 4
 	for i in steps:
@@ -282,14 +303,11 @@ func die(killer: Node = null) -> void:
 	seq.tween_interval(0.5)
 	seq.tween_callback(func():
 		FX.explosion(battle, global_position, 3)
-		died.emit(killer)
+		died.emit(instance_from_id(killer_id) as Node if killer_id else null)
 		capital_destroyed.emit(self)
-		if battle.has_method("on_kill"):
-			battle.on_kill(self, killer)
 		if _model:
 			Wreck.spawn(battle, _model, global_transform, velocity_hint, radar_size)
 			_model = null
-		collision_layer = 0
-		for t in turrets:
-			t.set_physics_process(false)
-		set_physics_process(false))
+		# Turret models are children of the ship, outside the wreck mesh.
+		for gun in turrets:
+			gun.visible = false)

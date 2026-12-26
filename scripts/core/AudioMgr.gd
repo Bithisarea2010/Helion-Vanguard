@@ -28,6 +28,7 @@ var _current_track_title := ""
 var _music_bag: Array[String] = []
 var _last_random_track := ""
 var _random_playlist_active := false
+var _cue := "menu"
 var _music_tween: Tween = null
 var _pool_2d: Array[AudioStreamPlayer] = []
 var _pool_3d: Array[AudioStreamPlayer3D] = []
@@ -206,7 +207,13 @@ func play_3d(sound: String, pos: Vector3, volume_db := 0.0, pitch := 1.0, max_di
 
 # ---------------------------------------------------------------- music
 func background_music_tracks() -> Array:
-	return RANDOM_MUSIC_TRACKS.duplicate(true)
+	# Optional owner tracks can exist in a source checkout. The distributable
+	# uses the project's original loops when that library is absent.
+	if "--original-score" in OS.get_cmdline_user_args(): return []
+	var available: Array = []
+	for track in RANDOM_MUSIC_TRACKS:
+		if ResourceLoader.exists(track.path): available.append(track.duplicate())
+	return available
 
 func music_enabled() -> bool:
 	return bool(Game.settings.get("music_enabled", true))
@@ -222,15 +229,25 @@ func is_music_playing() -> bool:
 
 ## Keep the playlist alive across menu/mission scene transitions. This does not
 ## restart an already-playing track; the finished signal advances the bag.
-func ensure_background_music(fade := 1.5) -> void:
+func ensure_background_music(fade := 1.5, cue := "") -> void:
+	if cue in ["menu","combat"]: _cue = cue
 	if not music_enabled():
 		_random_playlist_active = false
 		if is_music_playing():
 			stop_music(0.35)
 		return
+	if background_music_tracks().size()<2:
+		_play_original(fade)
+		return
 	_random_playlist_active = true
-	if not is_music_playing():
+	if _current_track.is_empty() or not is_music_playing():
 		play_random_music(fade)
+
+func _play_original(fade: float) -> void:
+	_random_playlist_active = false
+	if _current_track == _cue and is_music_playing(): return
+	var original := load("res://assets/audio/music/"+_cue+".wav") as AudioStreamWAV
+	_play_music_stream(original,_cue,"Orbital Approach" if _cue=="menu" else "Intercept",fade)
 
 func set_music_enabled(enabled: bool) -> void:
 	Game.settings.music_enabled = enabled
@@ -247,6 +264,10 @@ func play_random_music(fade := 1.5) -> void:
 	_random_playlist_active = true
 	if _music_bag.is_empty():
 		_refill_music_bag()
+		if _music_bag.size()<2:
+			_music_bag.clear()
+			_play_original(fade)
+			return
 	var track_id: String = str(_music_bag.pop_front())
 	var track: Dictionary = _track_by_id(track_id)
 	if track.is_empty():
@@ -263,7 +284,7 @@ func play_random_music(fade := 1.5) -> void:
 
 func _refill_music_bag() -> void:
 	_music_bag.clear()
-	for track in RANDOM_MUSIC_TRACKS:
+	for track in background_music_tracks():
 		_music_bag.append(str(track.id))
 	_music_bag.shuffle()
 	if _music_bag.size() > 1 and _music_bag[0] == _last_random_track:
@@ -288,7 +309,7 @@ func play_music(track: String, fade := 1.5) -> void:
 	# Existing callers use "menu" and "combat" as semantic states. Both now
 	# enter the same randomized background playlist, preserving the old API.
 	if track == "menu" or track == "combat" or track == "random":
-		ensure_background_music(fade)
+		ensure_background_music(fade,track)
 		return
 	if not music_enabled():
 		return
@@ -340,11 +361,16 @@ func stop_music(fade := 1.0) -> void:
 	_current_track_title = ""
 	if _music_tween and _music_tween.is_valid():
 		_music_tween.kill()
+	var outgoing: Array[AudioStreamPlayer] = []
 	for p in [_music_a, _music_b]:
-		if is_instance_valid(p) and p.playing:
-			var tw := create_tween()
-			tw.tween_property(p, "volume_db", -40.0, fade)
-			tw.tween_callback(p.stop)
+		if is_instance_valid(p) and p.playing: outgoing.append(p)
+	if outgoing.is_empty(): return
+	_music_tween = create_tween().set_parallel(true)
+	for p in outgoing:
+		_music_tween.tween_property(p,"volume_db",-40.,fade)
+	_music_tween.chain().tween_callback(func():
+		for p in outgoing:
+			if is_instance_valid(p): p.stop())
 
 func shutdown() -> void:
 	# Release active playback objects synchronously. Exported builds normally

@@ -49,8 +49,8 @@ func build(cfg: Dictionary) -> void:
 	var p: Dictionary = Game.preset()
 	sky.radiance_size = [
 		Sky.RADIANCE_SIZE_32, Sky.RADIANCE_SIZE_64,
-		Sky.RADIANCE_SIZE_128, Sky.RADIANCE_SIZE_256,
-	][clampi(int(Game.settings.preset), 0, 3)] as Sky.RadianceSize
+		Sky.RADIANCE_SIZE_128, Sky.RADIANCE_SIZE_256, Sky.RADIANCE_SIZE_512,
+	][clampi(int(Game.settings.preset), 0, Game.CINEMA)] as Sky.RadianceSize
 	sky.process_mode = Sky.PROCESS_MODE_QUALITY
 	env.background_mode = Environment.BG_SKY
 	env.sky = sky
@@ -84,6 +84,7 @@ func build(cfg: Dictionary) -> void:
 	env.adjustment_enabled = true
 	env.adjustment_contrast = 1.06
 	env.adjustment_saturation = 1.04
+	_configure_surface_light(env)
 	world_env.environment = env
 	add_child(world_env)
 	# ---- sun: rendered inside the sky shader (disc + corona + rays),
@@ -204,12 +205,33 @@ func _add_planet(pl: Dictionary, dir_to_sun: Vector3, sun_col: Color) -> void:
 	add_child(mi)
 	mi.position = pl.get("pos", Vector3(8000, 2000, -14000))
 	mi.rotation_degrees.z = pl.get("tilt", 12.0)
-	if pl.has("rings"):
-		_add_rings(mi, r, pl)
+	var local_sun := mi.global_basis.inverse()*dir_to_sun
+	mat.set_shader_parameter("ring_sun",local_sun)
+	if rocky<.5:
+		mat.set_shader_parameter("giant_weather",preload("res://assets/textures/shear.png"))
+		mat.set_shader_parameter("prime_meridian",float(pl.get("meridian",fposmod(r*.000117,1.))))
+		mat.set_shader_parameter("weather_detail",int(Game.settings.preset))
+	if float(pl.get("atmo_strength",1.2))>.01:
+		var air := MeshInstance3D.new()
+		air.name = "ScatteringLimb"
+		air.mesh = sm
+		air.scale = Vector3.ONE*1.034
+		air.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		var veil := ShaderMaterial.new()
+		veil.shader = preload("res://shaders/giant_haze.gdshader")
+		veil.render_priority = -6
+		veil.set_shader_parameter("density_color",pl.get("atmo",Color(.5,.7,1.)))
+		veil.set_shader_parameter("sunlight",dir_to_sun)
+		veil.set_shader_parameter("power",minf(float(pl.get("atmo_strength",1.2)),1.6))
+		air.material_override = veil
+		mi.add_child(air)
+	if bool(pl.get("rings",false)):
+		mat.set_shader_parameter("ring_radii",Vector2(float(pl.get("ring_inner",1.28)),float(pl.get("ring_outer",2.3))))
+		_add_rings(mi, r, pl, local_sun)
 
 ## Saturn-style ring plane: a flat annulus with procedural gaps, lit by the same
 ## sun uniform as its planet.
-func _add_rings(parent: Node3D, r: float, pl: Dictionary) -> void:
+func _add_rings(parent: Node3D, r: float, pl: Dictionary, local_sun: Vector3) -> void:
 	var rings := MeshInstance3D.new()
 	var pm := PlaneMesh.new()
 	var outer: float = r * float(pl.get("ring_outer", 2.3))
@@ -221,15 +243,31 @@ func _add_rings(parent: Node3D, r: float, pl: Dictionary) -> void:
 	rm.shader = load("res://shaders/rings.gdshader")
 	rm.set_shader_parameter("inner_frac", float(pl.get("ring_inner", 1.28)) * r / outer)
 	rm.set_shader_parameter("outer_radius", outer)
+	rm.set_shader_parameter("planet_fraction",r/outer)
+	rm.set_shader_parameter("sun_local",local_sun)
 	rm.set_shader_parameter("ring_color", pl.get("ring_color", Color(0.78, 0.70, 0.56)))
 	rings.material_override = rm
 	rings.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	rings.extra_cull_margin = outer
 	parent.add_child(rings)
 
+func _configure_surface_light(env: Environment) -> void:
+	var cinema: bool = int(Game.settings.preset)==Game.CINEMA
+	env.ssao_enabled = int(Game.settings.preset)>=3
+	env.ssao_radius = 1.36
+	env.ssao_intensity = 1.15
+	env.ssao_detail = .65
+	env.ssil_enabled = cinema
+	env.ssil_intensity = .84
+	env.ssil_radius = 3.5
+	env.ssr_enabled = cinema
+	env.ssr_max_steps = 104
+	env.ssr_depth_tolerance = .129
+
 func apply_preset() -> void:
 	var p: Dictionary = Game.preset()
 	if world_env:
+		_configure_surface_light(world_env.environment)
 		world_env.environment.glow_enabled = p.glow
 		world_env.environment.glow_intensity = 0.62 * float(p.glow_quality)
 	if sun_light:
@@ -239,5 +277,6 @@ func apply_preset() -> void:
 		if child is MeshInstance3D and child.has_meta("quality_planet"):
 			var sphere := (child as MeshInstance3D).mesh as SphereMesh
 			if sphere:
+				(child.material_override as ShaderMaterial).set_shader_parameter("weather_detail",int(Game.settings.preset))
 				sphere.radial_segments = int(p.planet_segments)
 				sphere.rings = int(p.planet_rings)

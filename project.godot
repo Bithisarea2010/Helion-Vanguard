@@ -7,8 +7,8 @@ config_version=5
 [application]
 
 config/name="Helion Vanguard"
-config/version="1.3.0"
-config/description="Fast, colourful third-person space combat for macOS."
+config/version="2.0.0"
+config/description="Fly combat sorties or travel from orbit to the surface of Elysian, Vesper and Selene."
 run/main_scene="res://scenes/Boot.tscn"
 config/use_custom_user_dir=true
 config/custom_user_dir_name="HelionVanguard"

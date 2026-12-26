@@ -2,11 +2,10 @@ class_name HullMaterial
 ## Converts the flat Principled-BSDF materials baked into the ship GLBs into
 ## procedural hard-surface `hull.gdshader` materials.
 ##
-## Legacy meshes have no UVs or textures. The authored 1.3 fleet retains UVs
-## and uses a restrained shader profile over its modeled panel detail. This walks every MeshInstance3D surface once at spawn,
-## reads whatever the GLB material declared (albedo / metallic / roughness /
-## emission) and installs a shader material that adds plating, seams, bolts,
-## edge wear and grime procedurally in object space.
+## Authoring exports supply metre-scaled UVs and vertex occlusion. Preserve
+## the livery, lamp and glass slots, then put a directional milled finish on
+## alloys, stipple the ceramics and leave the lights and optics polished.
+## Older meshes without UVs still get object-space plating.
 ##
 ## Materials are cached and shared by signature so a fleet of identical fighters
 ## still batches — creating one material per surface per ship would trade the
@@ -14,11 +13,28 @@ class_name HullMaterial
 
 static var _cache := {}
 
+const FINISH := preload("res://assets/textures/hull_finish.png")
 const GLASS_SHADER := "res://shaders/canopy.gdshader"
 const HULL_SHADER := "res://shaders/hull.gdshader"
 
 static func clear_cache() -> void:
 	_cache.clear()
+
+## Some imported glTF primitives have a COLOR buffer but the material on
+## the first surface has its vertex tint switched off. Opt in only on authored
+## crew assets. Wildlife deliberately stores skinning data in the same buffer.
+static func restore_crew_colors(root: Node) -> void:
+	var restored := {}
+	for part: MeshInstance3D in root.find_children("*","MeshInstance3D",true,false):
+		for i in part.mesh.get_surface_count():
+			var src := part.get_active_material(i) as BaseMaterial3D
+			if not src or src.vertex_color_use_as_albedo: continue
+			if not (part.mesh.surface_get_format(i) & Mesh.ARRAY_FORMAT_COLOR): continue
+			if not restored.has(src):
+				var painted := src.duplicate() as BaseMaterial3D
+				painted.vertex_color_use_as_albedo = true
+				restored[src] = painted
+			part.set_surface_override_material(i,restored[src])
 
 ## opts:
 ##   paint      Color  — override for materials named "*_hull"
@@ -30,11 +46,19 @@ static func clear_cache() -> void:
 static func apply(root: Node, opts := {}) -> AABB:
 	var aabb := AABB()
 	var first := true
-	for node in root.find_children("*", "MeshInstance3D", true):
+	# Runtime kits are independent scene roots. Their child meshes remain
+	# unowned by the outer assembly, and each mesh can be several transforms
+	# away from the ship coordinate system.
+	for node in root.find_children("*", "MeshInstance3D", true, false):
 		var mi := node as MeshInstance3D
 		if mi.mesh == null:
 			continue
-		var ab: AABB = mi.transform * mi.get_aabb()
+		var placement := mi.transform
+		var cursor := mi.get_parent()
+		while cursor and cursor!=root:
+			if cursor is Node3D: placement = cursor.transform * placement
+			cursor = cursor.get_parent()
+		var ab: AABB = placement * mi.get_aabb()
 		aabb = ab if first else aabb.merge(ab)
 		first = false
 		for s in mi.mesh.get_surface_count():
@@ -72,11 +96,17 @@ static func _material_for(src: BaseMaterial3D, opts: Dictionary) -> Material:
 		# white blob; 3.5 still reads as hot without eating the nozzle geometry
 		var trim_e: float = clampf(emit_e, 2.0, 3.5)
 		return _hull_material(albedo, metal, rough, emit_col, trim_e, albedo_tex, opts, true)
-	return _hull_material(albedo, metal, rough, emit_col, emit_e, albedo_tex, opts, false)
+	var finish := 0.
+	var fleet := name.begins_with("anv_") or name.begins_with("vex_") or name in ["carbon","titanium","machined_alloy","flight_marks"]
+	if (bool(opts.get("authored",false)) or fleet) and rough>.17 and not name.ends_with("_optics"):
+		finish = 1. if metal>.56 else .68
+		if name.ends_with("carbon"): finish = 1.35
+		elif name.ends_with("gasket"): finish = .21
+	return _hull_material(albedo, metal, rough, emit_col, emit_e, albedo_tex, opts, false, finish)
 
 static func _hull_material(albedo: Color, metal: float, rough: float,
 		emit_col: Color, emit_e: float, albedo_tex: Texture2D,
-		opts: Dictionary, is_trim: bool) -> ShaderMaterial:
+		opts: Dictionary, is_trim: bool, finish := 0.) -> ShaderMaterial:
 	var plate: float = opts.get("plate_scale", 2.6)
 	var wear: float = opts.get("wear", 0.45)
 	var grime: float = opts.get("grime", 0.40)
@@ -88,15 +118,21 @@ static func _hull_material(albedo: Color, metal: float, rough: float,
 	var fade_b: float = opts.get("detail_fade_end", 320.0)
 	var tex_key := "none" if albedo_tex == null else (
 		albedo_tex.resource_path if albedo_tex.resource_path != "" else str(albedo_tex.get_instance_id()))
+	var panel_detail := float(opts.get("panel_detail", 0.0 if bool(opts.get("authored",false)) else 1.0))
+	var seam_depth := float(opts.get("seam_depth", .55))
+	var bolts := float(opts.get("bolts", .6))
 	var key := "%s|%.2f|%.2f|%s|%.1f|%s|%.2f|%.2f|%.2f|%s|%.2f|%s|%.2f|%.0f|%.0f|%d" % [
 		albedo.to_html(), metal, rough, emit_col.to_html(), emit_e,
 		tex_key, plate, wear, grime, stripe.to_html(), stripe_amt, rim.to_html(), rim_s,
 		fade_a, fade_b, 1 if is_trim else 0]
-	key += "|authored=" + str(bool(opts.get("authored", false)))
+	key += "|authored=%s|%.2f|%.2f|%.2f" % [bool(opts.get("authored",false)),panel_detail,seam_depth,bolts]
+	key += "|finish="+str(finish)
 	if _cache.has(key):
 		return _cache[key]
 	var m := ShaderMaterial.new()
 	m.shader = load(HULL_SHADER)
+	m.set_shader_parameter("finish_map",FINISH)
+	m.set_shader_parameter("finish",finish)
 	m.set_shader_parameter("base_color", albedo)
 	m.set_shader_parameter("use_albedo_tex", albedo_tex != null)
 	if albedo_tex:
@@ -106,12 +142,12 @@ static func _hull_material(albedo: Color, metal: float, rough: float,
 	m.set_shader_parameter("emission_color", emit_col)
 	m.set_shader_parameter("emission_energy", emit_e)
 	m.set_shader_parameter("plate_scale", plate * (0.4 if is_trim else 1.0))
-	m.set_shader_parameter("panel_detail", 0.0 if bool(opts.get("authored", false)) else 1.0)
-	m.set_shader_parameter("seam_depth", 0.15 if is_trim else 0.55)
+	m.set_shader_parameter("panel_detail", 0.0 if is_trim else panel_detail)
+	m.set_shader_parameter("seam_depth", 0.15 if is_trim else seam_depth)
 	m.set_shader_parameter("plate_variation", 0.10 if is_trim else 0.35)
 	m.set_shader_parameter("wear", 0.0 if is_trim else wear)
 	m.set_shader_parameter("grime", 0.0 if is_trim else grime)
-	m.set_shader_parameter("bolts", 0.0 if is_trim else float(opts.get("bolts", 0.6)))
+	m.set_shader_parameter("bolts", 0.0 if is_trim else bolts)
 	m.set_shader_parameter("stripe_color", stripe)
 	m.set_shader_parameter("stripe_amount", stripe_amt)
 	m.set_shader_parameter("rim_color", rim)
@@ -144,7 +180,7 @@ static func _glass_material(src: BaseMaterial3D, opts: Dictionary) -> ShaderMate
 ## materials are shared, so this duplicates lazily the first time a given ship
 ## actually takes damage — pristine fleets keep sharing one material each.
 static func set_damage(root: Node, amount: float) -> void:
-	for node in root.find_children("*", "MeshInstance3D", true):
+	for node in root.find_children("*", "MeshInstance3D", true, false):
 		var mi := node as MeshInstance3D
 		for s in mi.get_surface_override_material_count():
 			var m := mi.get_surface_override_material(s)
