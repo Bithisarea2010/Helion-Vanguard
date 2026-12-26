@@ -9,7 +9,7 @@ func _inspect() -> void:
 	var game := root.get_node_or_null("Game")
 	var audio := root.get_node_or_null("AudioMgr")
 	var checks := {
-		"game_version_2_0_1": game != null and game.VERSION == "2.0.1",
+		"game_version_2_0_2": game != null and game.VERSION == "2.0.2",
 		"no_mcp_autoload": root.get_node_or_null("MCPRuntimeServer") == null and str(ProjectSettings.get_setting("autoload/MCPRuntimeServer", "")) == "",
 		"no_addon_directory": not DirAccess.dir_exists_absolute("res://addons/godot_mcp_toolkit"),
 		"no_local_mcp_configuration": not FileAccess.file_exists("res://.mcp.json"),
@@ -22,6 +22,8 @@ func _inspect() -> void:
 		"cabin_and_survey": ResourceLoader.exists("res://assets/models/explore/tycho_cabin.glb") and ResourceLoader.exists("res://assets/models/explore/vanguard_survey.glb"),
 		"patrol_wing": ResourceLoader.exists("res://scripts/patrol/RaiderWing.gd"),
 		"orbital_combat": ResourceLoader.exists("res://scripts/patrol/FlightPatrol.gd") and ResourceLoader.exists("res://scripts/patrol/FlightGuns.gd"),
+		"pilot_dynamics": ResourceLoader.exists("res://scripts/explore/PilotDynamics.gd"),
+		"landing_guidance": ResourceLoader.exists("res://scripts/explore/LocalLanding.gd"),
 		"flight_hud": ResourceLoader.exists("res://scripts/patrol/CombatDisplay.gd"),
 		"enemy_switch": game != null and game.has_signal("enemies_changed") and game.settings.has("enemies"),
 		"exploration": ResourceLoader.exists("res://scenes/Explore.tscn"),

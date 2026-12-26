@@ -1,14 +1,20 @@
 # Helion Vanguard · Planetfall
 
-**Godot Lite 2.0.1** · [Download for Apple Silicon](https://github.com/Bithisarea2010/Helion-Vanguard/releases/tag/v2.0.1) · [Flight guide](docs/CONTROLS_FEATURES.md) · [Build from source](docs/BUILD.md) · [Unity Pro edition](https://github.com/Bithisarea2010/Helion-Vanguard-Pro)
+**Godot Lite 2.0.2** · [Download for Apple Silicon](https://github.com/Bithisarea2010/Helion-Vanguard/releases/tag/v2.0.2) · [Flight guide](docs/CONTROLS_FEATURES.md) · [Build from source](docs/BUILD.md) · [Unity Pro edition](https://github.com/Bithisarea2010/Helion-Vanguard-Pro)
 
 ![Vanguard intercepting a VEX patrol over Elysian](docs/evidence/patrol/intercept.png)
 
 Fight above Elysian, follow the clouds down to the fjord and step out of the same ship. All eight aircraft can fly patrols and land. For a quiet trip, switch **Enemies** off on the title screen, in the flight plan or in the pause menu. **Y** changes the setting immediately during free flight. The game remembers your choice.
 
+## Flight controls in 2.0.2
+
+In **Fly**, press **X** to brake, even with thrust held. Release the thrust key and press it again to accelerate. **A / D** turn the nose. Use **comma / period** to slide without turning. **M** switches between assisted flight and free drift.
+
+To pick your own landing site, lower the gear with **G** below 225 m, then press **C** twice from chase view. Centre the drift markers, look for a clear patch and press **N** at 18 m/s or less. With the gear up, **N** flies to the survey site. See [flight measurements](docs/V2_PRODUCTION.md) for the handling changes.
+
 ## First flight
 
-1. Download **Helion-Vanguard-macOS-v2.0.1.zip** from the [release](https://github.com/Bithisarea2010/Helion-Vanguard/releases/tag/v2.0.1). Extract it and open **Helion Vanguard.app**. The build targets Apple Silicon and macOS 13 or later. It has a local ad hoc signature and lacks Apple notarization. See [build and signature details](docs/BUILD.md).
+1. Download **Helion-Vanguard-macOS-v2.0.2.zip** from the [release](https://github.com/Bithisarea2010/Helion-Vanguard/releases/tag/v2.0.2). Extract it and open **Helion Vanguard.app**. The build targets Apple Silicon and macOS 13 or later. It has a local ad hoc signature and lacks Apple notarization. See [build and signature details](docs/BUILD.md).
 2. Choose **Fly → Elysian → Begin descent**. Choose **Enter orbit** instead to meet the patrol first. Press **C** for the flight deck. Watch your clearance, speed and hull temperature as the ship passes through the clouds.
 3. At touchdown press **H** to leave the seat. Walk aft with **S**, use **F** at the airlock and wait for the ramp. Follow the relay marker and scan with **R**. Use **F3** to pose for a portrait and **P** to take the photograph.
 4. Use **F** at the ramp, walk forward to the seat and press **F** again. Launch with **N**, then select the next world with **B** and transfer with **J**. Press **K** in orbit to dock at Meridian.

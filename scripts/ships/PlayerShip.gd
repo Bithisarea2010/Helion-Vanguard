@@ -7,7 +7,8 @@ signal target_changed(t: Node)
 signal died_final
 
 const AIM_CONVERGE := 900.0
-const STICK_DEADZONE := 0.25
+const THRUST_AXES := Vector3(.8, .7, -1.)  # strafe, lift, forward
+const MOUSE_COAST := 0.067             # bridge uneven motion event intervals
 const EXPO := 0.45                     # cubic blend: fine near centre, full at the stops
 
 var ship_id := "vanguard"
@@ -26,6 +27,7 @@ var boost_on := false
 var match_vel_target := false
 var mouse_offset := Vector2.ZERO       # smoothed virtual cursor, -1..1 of half-screen
 var _cursor_raw := Vector2.ZERO        # what the mouse actually writes, pre-filter
+var _cursor_hold := 0.0
 var turn_rate_base := 1.7              # rad/s at full deflection
 var input_pitch := 0.0                 # exposed for cockpit yoke animation
 var input_yaw := 0.0
@@ -35,6 +37,7 @@ var _wish := Vector3.ZERO              # smoothed strafe / lift / thrust demand
 var _accel_prev := Vector3.ZERO
 var accel_estimate := Vector3.ZERO
 var _vel_prev := Vector3.ZERO
+var _ang_prev := Vector3.ZERO
 var model_aabb := AABB(Vector3(-2, -1, -7), Vector3(4, 2, 14))  # hull bounds, for the camera
 
 # resources
@@ -80,8 +83,14 @@ func setup(id: String, batl: Node) -> void:
 	can_sleep = false
 	contact_monitor = true
 	max_contacts_reported = 4
+	# The flight computer owns deceleration. World damping otherwise steals
+	# momentum even in free drift and reduces the published turn rate.
+	flight_assist = not bool(Game.settings.momentum_mode)
+	linear_damp_mode = RigidBody3D.DAMP_MODE_REPLACE
+	angular_damp_mode = RigidBody3D.DAMP_MODE_REPLACE
 	linear_damp = 0.0
-	angular_damp = 2.0
+	angular_damp = 0.0
+	continuous_cd = true
 	collision_layer = 1
 	collision_mask = 1 | 2 | 4 | 8
 	add_to_group("player")
@@ -205,26 +214,24 @@ func _unhandled_input(event: InputEvent) -> void:
 			cam_rig.head_look.x = clampf(cam_rig.head_look.x, -2.2, 2.2)
 			cam_rig.head_look.y = clampf(cam_rig.head_look.y, -0.5, 0.85)
 			return
+		var motion := (event as InputEventMouseMotion).relative
+		if motion.is_zero_approx():
+			return
 		var vp := get_viewport().get_visible_rect().size
 		var sens: float = Game.settings.mouse_sens * 2.2
 		# raw target only; _flight filters it into mouse_offset
-		_cursor_raw += (event as InputEventMouseMotion).relative * sens / vp.y
+		_cursor_raw += motion * sens / maxf(vp.y, 1.)
 		_cursor_raw = _cursor_raw.limit_length(1.0)
+		_cursor_hold = MOUSE_COAST
 
 ## Cubic expo blend — precise around centre, still reaches full deflection.
 static func _curve(x: float) -> float:
 	var a := absf(x)
 	return signf(x) * ((1.0 - EXPO) * a + EXPO * a * a * a)
 
-## Signed axis with the dead zone rescaled out. Godot zeroes anything below the
-## action's dead zone but passes the raw value above it, so a stick leaving the
-## zone jumps straight to 0.25 — a visible flick on every small correction.
+## The action strength already includes the InputMap dead zone.
 func _stick(pos: String, neg: String) -> float:
-	var v := Input.get_action_strength(pos) - Input.get_action_strength(neg)
-	var a := absf(v)
-	if a <= STICK_DEADZONE:
-		return 0.0
-	return signf(v) * minf((a - STICK_DEADZONE) / (1.0 - STICK_DEADZONE), 1.0)
+	return Input.get_axis(neg, pos)
 
 func _physics_process(delta: float) -> void:
 	super._physics_process(delta)
@@ -237,66 +244,101 @@ func _physics_process(delta: float) -> void:
 	_cleanup_incoming()
 	accel_estimate = (linear_velocity - _vel_prev) / maxf(delta, 0.001)
 	_vel_prev = linear_velocity
+	_ang_prev = angular_velocity
+
+func _steer(delta: float, smooth: float, in_tunnel: bool) -> void:
+	# Keep turning during a sweep. After the final mouse sample, settle the
+	# reticle quickly enough to acquire a target without a counter-swipe.
+	var held := minf(_cursor_hold, delta)
+	_cursor_hold -= held
+	_cursor_raw *= exp(-.85 * held - 5.7 * (delta - held))
+	mouse_offset = mouse_offset.lerp(_cursor_raw, 1.0 - exp(-lerpf(64., 24., smooth) * delta))
+	var inv := -1.0 if Game.settings.invert_y else 1.0
+	var pitch := (_curve(-mouse_offset.y) + _curve(_stick("pitch_up", "pitch_down"))) * inv
+	var yaw := _curve(-mouse_offset.x) - _curve(_stick("yaw_right", "yaw_left"))
+	# Pitch and yaw share the turn envelope. Roll is independent.
+	var tilt := Vector2(pitch, yaw).limit_length()
+	var demand := Vector3(tilt.x, tilt.y, _stick("roll_right", "roll_left"))
+	var response := lerpf(56., 17., smooth)
+	_cmd = _cmd.lerp(demand, 1.0 - exp(-response * delta))
+	input_pitch = _cmd.x
+	input_yaw = _cmd.y
+	var tr := turn_rate_base * (.55 if boost_on else 1.)
+	if in_tunnel:
+		tr *= .08
+	var target_ang := global_basis * Vector3(_cmd.x, _cmd.y, -_cmd.z * 1.6) * tr
+	angular_velocity = angular_velocity.lerp(target_ang, 1.0 - exp(-48. * delta))
+
+## Cancel cross-track slip with the manoeuvring jets independently of
+## main-engine thrust. All rates are in m/s². Counter-thrust brakes first
+## and only accelerates in reverse after the current motion is arrested.
+func _assisted_velocity(relative: Vector3, wish: Vector3, throttle: float, delta: float) -> Vector3:
+	var accel: float = sdef.accel
+	var brake := accel * 1.9
+	var magnitude := wish.length()
+	if magnitude < .001:
+		return relative.move_toward(Vector3.ZERO, brake * delta)
+	var axis := wish / magnitude
+	var along := relative.dot(axis)
+	var slip := relative - axis * along
+	var cruise: float = sdef.speed * (sdef.boost_mult if boost_on else 1.)
+	# Spool engine force, not the speed target. Reapplying power at speed
+	# must never brake the ship while its engines are spinning back up.
+	var goal := cruise * throttle
+	var drive := accel * magnitude * (1.6 if boost_on else 1.)
+	if along < 0.:
+		along = move_toward(along, 0., 2.1 * accel * delta)
+	else:
+		along = move_toward(along, goal, (drive if along < goal else brake) * delta)
+	# At rated speed a sustained turn needs v * omega lateral acceleration.
+	# Leave a short, controlled skid and let boosted turns take a wider arc.
+	var lateral: float = maxf(brake, sdef.speed * turn_rate_base * 1.04)
+	slip = slip.move_toward(Vector3.ZERO, minf(lateral * delta, slip.length() * (1. - exp(-5.6 * delta))))
+	# A collision or boost exit can carry us above cruise. Bleed the excess
+	# at a finite rate instead of snapping to a different speed limit.
+	var limit := maxf(cruise, relative.length() - brake * delta)
+	return (axis * along + slip).limit_length(limit)
+
+func _translate(delta: float, smooth: float, in_tunnel: bool) -> void:
+	var demand := Vector3(_stick("strafe_right", "strafe_left"),
+		_stick("move_up", "move_down"), _stick("thrust_forward", "thrust_back"))
+	if demand.dot(_wish) < 0.:
+		_wish = Vector3.ZERO
+	_wish = _wish.lerp(demand, 1.0 - exp(-lerpf(35., 13., smooth) * delta))
+	# A depleted cell must recharge a little before relighting the boost.
+	var reserve: float = 2.0 if boost_on else sdef.energy * .1
+	boost_on = not in_tunnel and Input.is_action_pressed("boost") and energy > reserve and demand.z > .1
+	if in_tunnel:
+		return  # FTLDrive owns cruise speed
+	if ftl and ftl.phase == FTLDrive.Phase.FALLBACK:
+		# Shed tunnel speed while the collision masks are still suspended.
+		var excess: float = maxf(0., linear_velocity.length() - sdef.speed)
+		linear_velocity = linear_velocity.limit_length(sdef.speed + excess * exp(-9. * delta))
+	if boost_on:
+		energy = maxf(0., energy - sdef.boost_drain * delta)
+	var wish := (_wish * THRUST_AXES).limit_length()
+	if demand.is_zero_approx():
+		wish = Vector3.ZERO
+	wish = global_basis * wish
+	if flight_assist:
+		var ref_vel := Vector3.ZERO
+		if match_vel_target and is_instance_valid(target) and target.has_method("get_velocity"):
+			ref_vel = target.get_velocity()
+		var throttle := minf(1., (demand * THRUST_AXES).length())
+		linear_velocity = ref_vel + _assisted_velocity(linear_velocity - ref_vel, wish, throttle, delta)
+	else:
+		var accel: float = sdef.accel * (1.6 if boost_on else 1.)
+		# Cap engine power without discarding inherited momentum on a
+		# switch to drift or during tunnel deceleration.
+		var limit := maxf(linear_velocity.length(), sdef.speed * sdef.boost_mult * 1.3)
+		linear_velocity = (linear_velocity + wish * accel * delta).limit_length(limit)
 
 func _flight(delta: float) -> void:
 	var smooth: float = clampf(Game.settings.control_smoothing, 0.0, 1.0)
-	# --- 1. virtual cursor. Mouse deltas arrive in ragged bursts of wildly
-	# different size; filtering the CURSOR rather than the ship removes that
-	# jitter without decoupling where you aim from where you point.
-	_cursor_raw = _cursor_raw.lerp(Vector2.ZERO, 1.0 - exp(-0.85 * delta))
-	mouse_offset = mouse_offset.lerp(_cursor_raw, 1.0 - exp(-lerpf(55.0, 16.0, smooth) * delta))
-	# --- 2. rotation demand, expo-curved per axis so small corrections stay small
-	var inv := -1.0 if Game.settings.invert_y else 1.0
-	var pitch_in := clampf((_curve(-mouse_offset.y) + _curve(_stick("pitch_up", "pitch_down"))) * inv, -1, 1)
-	var yaw_in := clampf(_curve(-mouse_offset.x) - _curve(_stick("yaw_right", "yaw_left")), -1, 1)
-	var roll_in := Input.get_action_strength("roll_right") - Input.get_action_strength("roll_left")
-	# --- 3. filter the demand itself: a flick of the wrist becomes a sweep, and
-	# the rigid body never has to chase a step discontinuity in target velocity.
-	_cmd = _cmd.lerp(Vector3(pitch_in, yaw_in, roll_in),
-		1.0 - exp(-lerpf(38.0, 13.0, smooth) * delta))
-	var tr := turn_rate_base
-	if boost_on:
-		tr *= 0.55
-	input_pitch = _cmd.x
-	input_yaw = _cmd.y
-	var target_ang_local := Vector3(_cmd.x * tr, _cmd.y * tr, -_cmd.z * tr * 1.6)
-	var target_ang := global_transform.basis * target_ang_local
-	# the demand is already smooth, so this stage can stay quick and precise
-	angular_velocity = angular_velocity.lerp(target_ang, 1.0 - exp(-17.0 * delta))
-	# --- 4. translation. Keyboard thrust is binary; ramping it gives the
-	# thrusters a spool-up instead of a step, which is most of what read as jerky.
-	var thrust_raw := Input.get_action_strength("thrust_forward") - Input.get_action_strength("thrust_back")
-	_wish = _wish.lerp(Vector3(
-			Input.get_action_strength("strafe_right") - Input.get_action_strength("strafe_left"),
-			Input.get_action_strength("move_up") - Input.get_action_strength("move_down"),
-			thrust_raw),
-		1.0 - exp(-lerpf(26.0, 9.0, smooth) * delta))
+	var in_tunnel := ftl != null and ftl.active()
+	_translate(delta, smooth, in_tunnel)
+	_steer(delta, smooth, in_tunnel)
 	var thrust := _wish.z
-	boost_on = Input.is_action_pressed("boost") and energy > 2.0 and thrust_raw > 0.1
-	var max_spd: float = sdef.speed * (sdef.boost_mult if boost_on else 1.0)
-	var acc: float = sdef.accel * (1.6 if boost_on else 1.0)
-	var wish_local := Vector3(_wish.x * 0.8, _wish.y * 0.7, -thrust)
-	if wish_local.length() > 1.0:
-		wish_local = wish_local.normalized()
-	var wish_world := global_transform.basis * wish_local
-	linear_velocity += wish_world * acc * delta
-	if boost_on:
-		energy -= sdef.boost_drain * delta
-	# flight assist / momentum
-	if flight_assist:
-		var ref_vel := Vector3.ZERO
-		if match_vel_target and target and is_instance_valid(target) and target.has_method("get_velocity"):
-			ref_vel = target.get_velocity()
-		var rel := linear_velocity - ref_vel
-		if wish_local.length() < 0.05:
-			linear_velocity = ref_vel + rel * exp(-1.4 * delta)
-		# clamp speed
-		rel = linear_velocity - ref_vel
-		if rel.length() > max_spd:
-			linear_velocity = ref_vel + rel.normalized() * lerpf(rel.length(), max_spd, 1.0 - exp(-2.5 * delta))
-	else:
-		if linear_velocity.length() > sdef.speed * sdef.boost_mult * 1.3:
-			linear_velocity = linear_velocity.normalized() * sdef.speed * sdef.boost_mult * 1.3
 	# thruster fx intensity: idle glow at zero throttle, full cone under power
 	var plume_power := clampf(0.18 + absf(thrust) * 0.82, 0.0, 1.0)
 	var plume_boost := boost_on
@@ -359,14 +401,10 @@ func aim_direction() -> Vector3:
 
 ## Drive the virtual flight cursor from code (autotest bot, scripted sequences).
 ##
-## Writing `mouse_offset` directly no longer works: since the control-smoothing
-## rewrite `_flight()` re-derives `mouse_offset` from `_cursor_raw` every physics
-## tick, and `_cursor_raw` only ever grows from real mouse motion. An external
-## write was therefore being lerped ~46% of the way back to zero every single
-## tick, which is why the autotest bot could no longer point its nose at anything
-## and spent whole benchmark runs flying past targets without firing.
+## Seed both stages so a scripted command reaches the same deflection as a sustained sweep.
 func steer_to(offset: Vector2) -> void:
 	_cursor_raw = offset.limit_length(1.0)
+	_cursor_hold = MOUSE_COAST
 	mouse_offset = _cursor_raw
 
 func crosshair_screen_pos() -> Vector2:
@@ -541,24 +579,36 @@ func resupply(ammo_fraction: float, ordnance: int, repair_fraction: float) -> vo
 
 # ============================================================= DAMAGE / DEATH
 func _on_body_entered(body: Node) -> void:
-	var other_vel := Vector3.ZERO
-	var other_mass := 1000.0
-	if body is RigidBody3D:
-		other_vel = (body as RigidBody3D).linear_velocity
-		other_mass = maxf((body as RigidBody3D).mass, 0.1)
-	var rel_vel := linear_velocity - other_vel
-	var rel_speed := rel_vel.length()
-	if rel_speed > 12.0:
-		# Reduced-mass kinetic-energy approximation, bounded for arcade play.
-		# This distinguishes clipping a light wreck from hitting a giant rock.
-		var reduced_mass := mass * other_mass / maxf(mass + other_mass, 0.1)
-		var dmg := clampf(0.5 * reduced_mass * rel_speed * rel_speed * 0.0035, 2.0, 85.0)
-		var travel := rel_vel.normalized()
-		take_hit(dmg, global_position + travel * 2.0, -travel, 0.9,
-			1.0, 1.0, body, -travel)
-		AudioMgr.play_3d("collision", global_position, 2.0)
-		if cam_rig and cam_rig.has_method("add_shake"):
-			cam_rig.add_shake(clampf(dmg * 0.04, 0.2, 1.0))
+	# body_entered runs after contact resolution. Use the incoming motion
+	# of the contact point and the strongest closing normal, once per body.
+	# Sliding past a wall should neither count as a head-on hit nor damage
+	# the aft shield just because most of our speed was tangential.
+	var state := PhysicsServer3D.body_get_direct_state(get_rid())
+	if state == null:
+		return
+	var closing := 0.
+	var contact := Vector3.ZERO
+	var normal := Vector3.ZERO
+	for i in state.get_contact_count():
+		if state.get_contact_collider_object(i) != body:
+			continue
+		var point := state.get_contact_local_position(i)
+		var n := state.get_contact_local_normal(i)
+		var incoming_v := _vel_prev + _ang_prev.cross(point - global_position)
+		var approach := (state.get_contact_collider_velocity_at_position(i) - incoming_v).dot(n)
+		if approach > closing:
+			closing = approach
+			contact = point
+			normal = n
+	if closing <= 12.:
+		return
+	var other_mass := 1000.
+	if body is RigidBody3D and not body.freeze:
+		other_mass = maxf(body.mass, .1)
+	var reduced_mass := mass * other_mass / (mass + other_mass)
+	var damage := clampf(.5 * reduced_mass * closing * closing * .0035, 2., 85.)
+	take_hit(damage, contact, normal, .9, 1., 1., body, -normal)
+	AudioMgr.play_3d("collision", contact, 2.)
 
 func take_hit(dmg: float, pos: Vector3, dir: Vector3, pen := 0.2,
 		sh_mult := 1.0, hu_mult := 1.0, attacker: Node = null,

@@ -14,6 +14,9 @@ project owner:
 6. Version **2.0.1** used Codex with three parallel implementation agents
    for unified flight, patrols, cockpit instruments, fleet AI, materials,
    planetary rendering and release verification.
+7. Version **2.0.2** used Codex with three parallel implementation agents
+   for flight and camera handling, gear and hull contact, astronaut movement,
+   local landing guidance and regression tests.
 
 These tools assisted with implementation, debugging, visual and audio asset
 generation, documentation, testing, and release preparation. Creative

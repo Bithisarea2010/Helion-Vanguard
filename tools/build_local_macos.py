@@ -13,7 +13,7 @@ parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument('--engine', default=os.environ.get('GODOT') or shutil.which('godot') or
                      '/Applications/Godot.app/Contents/MacOS/Godot')
 parser.add_argument('--template', type=Path, help='Official templates/macos.zip from Godot 4.7.2 stable')
-parser.add_argument("--replace", action="store_true", help="Replace only this tool's previously generated 2.0.1 local build after a successful new export")
+parser.add_argument("--replace", action="store_true", help="Replace only this tool's previously generated 2.0.2 local build after a successful new export")
 args = parser.parse_args()
 engine = Path(args.engine).resolve()
 version = subprocess.check_output([engine, '--version'], text=True).strip()
@@ -23,11 +23,11 @@ if not version.startswith('4.7.2.stable.'):
 template_sha = '88df5e2e6fee99088699be66e6d42e4da4fb0c5619d054297d755a49558a4792'
 if args.template and hashlib.sha256(args.template.read_bytes()).hexdigest() != template_sha:
     raise SystemExit('Incorrect macOS template. Supply templates/macos.zip from the official Godot 4.7.2 stable archive.')
-destination = ROOT / 'build/quality-2.0.1'
+destination = ROOT / 'build/quality-2.0.2'
 if destination.exists():
     manifest_path = destination / 'build-manifest.json'
     previous = json.loads(manifest_path.read_text()) if manifest_path.is_file() else {}
-    if not args.replace or previous.get('game_version') != '2.0.1' or previous.get('runtime_source') != str(engine):
+    if not args.replace or previous.get('game_version') != '2.0.2' or previous.get('runtime_source') != str(engine):
         raise SystemExit(f'Refusing to overwrite unrecognized or unapproved build: {destination}')
 destination.parent.mkdir(exist_ok=True)
 staging = Path(tempfile.mkdtemp(prefix='helion-build-')) # sign outside Desktop metadata indexing
@@ -65,7 +65,7 @@ try:
         'CFBundleIdentifier': 'com.originalgames.helionvanguard',
         'CFBundleInfoDictionaryVersion': '6.0', 'CFBundleName': 'Helion Vanguard',
         'CFBundlePackageType': 'APPL', 'CFBundleIconFile': 'icon.icns',
-        'CFBundleShortVersionString': '2.0.1', 'CFBundleVersion': '2.0.1',
+        'CFBundleShortVersionString': '2.0.2', 'CFBundleVersion': '2.0.2',
         'LSApplicationCategoryType': 'public.app-category.games',
         'LSMinimumSystemVersion': '13.0', 'NSHighResolutionCapable': True,
         'NSSupportsAutomaticGraphicsSwitching': True,
@@ -94,7 +94,7 @@ try:
     run(['/usr/bin/xattr', '-cr', app])
     run(['/usr/bin/codesign', '--verify', '--deep', '--strict', app])
     manifest = {
-        'game_version': '2.0.1', 'engine': version, 'architecture': 'arm64',
+        'game_version': '2.0.2', 'engine': version, 'architecture': 'arm64',
         'runtime_source': str(engine), 'runtime_sha256': hashlib.sha256(executable.read_bytes()).hexdigest(),
         'template_sha256': template_sha if args.template else None,
         'pack_sha256': hashlib.sha256(pack.read_bytes()).hexdigest(),

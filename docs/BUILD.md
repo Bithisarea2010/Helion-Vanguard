@@ -1,4 +1,4 @@
-# Building Helion Vanguard 2.0.1
+# Building Helion Vanguard 2.0.2
 
 ## Run the game
 
@@ -22,13 +22,15 @@ Game saves and photo albums live in the custom `HelionVanguard` user data direct
 
 ```sh
 set -e
-for scene in RegressionSuite ExploreMath CombatModels CombatTactics DirectorProbe EscortScreen UnifiedFlight BlockadeProbe ControllerProbe FleetGeometry TurretProbe AsteroidProbe GiantProbe AirframePhysics FlightDynamics BerthDynamics TransferTest SuitDynamics OceanProbe ReefGardenProbe WildlifeProbe WeatherPhysics
+for scene in HandlingProbe PilotHandling ApproachContact LocalLandingProbe BootMotionProbe RegressionSuite ExploreMath CombatModels CombatTactics DirectorProbe EscortScreen UnifiedFlight BlockadeProbe ControllerProbe FleetGeometry TurretProbe AsteroidProbe GiantProbe AirframePhysics FlightDynamics BerthDynamics TransferTest SuitDynamics OceanProbe ReefGardenProbe WildlifeProbe WeatherPhysics
 do
   "$GODOT" --headless --path . --fixed-fps 60 "tests/$scene.tscn" -- --defaults --original-score
 done
 "$GODOT" --headless --path . --script res://tools/HullContactBake.gd -- --defaults --verify
 "$GODOT" --headless --path . --script res://tools/TerrainReliefBake.gd -- --defaults --verify
 ```
+
+`HandlingProbe` exercises the free-flight controls at several tick rates. `PilotHandling` covers all eight fighter setups. `ApproachContact` checks glancing contact, inclines, shoreline rejection and wheel rollout. `LocalLandingProbe` flies a real approach, lifts off, moves to a nearby spot, cancels and resumes an overhead landing, then tests the ramp in both directions. `BootMotionProbe` checks walking, stepping, slopes and suit thrust.
 
 Use `--warden` after the double dash in BlockadeProbe for the Vesper destroyer. The default tests the Elysian corvette. UnifiedFlight starts peaceful, toggles the encounter, checks weapons, then follows a flight down to the surface. DeploymentProbe needs a graphical window and confirms a keyboard recall back to the original orbit.
 
@@ -47,7 +49,7 @@ Use a normal graphical session. The following tests need a real drawable and can
 
 ```sh
 shots="$(mktemp -d)"
-for scene in MenuProbe DeploymentProbe UnifiedFlight BlockadeProbe CabinProbe HangarProbe QualityProbe SortieProbe CampaignProbe PlanetProbe CoveProbe
+for scene in MenuProbe DeploymentProbe LocalLandingProbe UnifiedFlight BlockadeProbe CabinProbe HangarProbe QualityProbe SortieProbe CampaignProbe PlanetProbe CoveProbe
 do
   "$GODOT" --path . --resolution 1280x720 --audio-driver Dummy "tests/$scene.tscn" -- \
     --defaults --windowed --uncapped --original-score --preset=2 --audit \
@@ -70,7 +72,7 @@ The release builder requires Python 3, `lipo`, `codesign` and the official Godot
 
 ```sh
 python3 tools/build_local_macos.py --engine "$GODOT" --template /path/to/templates/macos.zip
-APP="$PWD/build/quality-2.0.1/Helion Vanguard.app"
+APP="$PWD/build/quality-2.0.2/Helion Vanguard.app"
 codesign --verify --deep --strict "$APP"
 lipo -archs "$APP/Contents/MacOS/HelionVanguard"
 ```
@@ -96,7 +98,7 @@ Every value in `[PACK]` must be true. The packaged descent must exit successfull
 
 ## Code signing status
 
-The app is locally ad hoc signed. It has no Developer ID signature or Apple notarization. macOS can block a downloaded copy. Check its SHA-256 against the [release](https://github.com/Bithisarea2010/Helion-Vanguard/releases/tag/v2.0.1) before opening it. The source build above is available for machines that restrict downloads. Build and verify in a local directory outside cloud sync to avoid Finder metadata affecting the strict resource envelope.
+The app is locally ad hoc signed. It has no Developer ID signature or Apple notarization. macOS can block a downloaded copy. Check its SHA-256 against the [release](https://github.com/Bithisarea2010/Helion-Vanguard/releases/tag/v2.0.2) before opening it. The source build above is available for machines that restrict downloads. Build and verify in a local directory outside cloud sync to avoid Finder metadata affecting the strict resource envelope.
 
 ## Regenerating assets
 

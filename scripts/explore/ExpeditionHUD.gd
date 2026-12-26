@@ -92,6 +92,9 @@ func _draw() -> void:
 	elif not _seated: _telemetry()
 	else:
 		var key := Game.action_hint("exp_brake")+"    DISENGAGE" if ship.autopilot != ExploreShip.Mode.MANUAL else Game.action_hint("exp_landing")+("    LAUNCH" if ship.landed else "    DESCEND")
+		if world.local_landing.available(world):
+			var status: String = world.local_landing.status
+			key = Game.action_hint("exp_landing")+"    LAND HERE" if status.is_empty() else status.to_upper()
 		if not world.patrol.wave_live and not world.patrol.guns.trigger and world.patrol.guns.heat<.5 and world.patrol.down_time<=0.:
 			_text(Vector2(_width*.5-235.,46.),key,21,GOLD,false,470.,HORIZONTAL_ALIGNMENT_CENTER)
 	if not _suit and world.patrol: COMBAT.render(self,world.patrol)
@@ -130,6 +133,7 @@ func _header() -> void:
 	if world.altitude < world.planet.atmosphere_height: stage = "ATMOSPHERE"
 	if ship.flight.heating > .032: stage = "ENTRY"
 	if world.clearance < 250.: stage = "LOW FLIGHT"
+	if world.local_landing.overhead(world): stage = "LANDING VIEW"
 	if ship.landed: stage = "LANDED"
 	if world.navigator.active: stage = "TRANSFER"
 	if world.port.leg!=MeridianPort.Leg.IDLE: stage = "MERIDIAN"
@@ -177,7 +181,11 @@ func _objective() -> String:
 		var count: int = world.patrol.contact_count()
 		return "%s   /   %d of 3    ·    %d %s"%[world.patrol.CALLS[world.patrol.wave],world.patrol.wave+1,count,"contact" if count==1 else "contacts"]
 	if ship.autopilot == ExploreShip.Mode.ASCEND: return "Climbing to a stable orbit"
-	if ship.autopilot == ExploreShip.Mode.DESCEND: return "Approaching the survey site"
+	if ship.autopilot == ExploreShip.Mode.DESCEND: return "Settling onto local terrain" if world.local_landing.active() else "Approaching the survey site"
+	if not _suit and not ship.landed and world.local_landing.available(world):
+		if world.local_landing.overhead(world): return "Nose at twelve   /   Centre both drift markers"
+		return Game.action_hint("camera_cycle")+(" twice" if world.camera_mode==0 else "")+" for landing view   /   "+Game.action_hint("exp_landing")+" to land here"
+	if not _suit and not ship.landed and world.mission.landed_once: return "Fly to a clearing or return to the survey site"
 	if _suit and world.astronaut.zero_gravity:
 		return "Approaching the airlock" if world.astronaut.tether else "Spacewalk   /   "+Game.action_hint("exp_use")+" to retrieve within 300 m"
 	if _suit and world.astronaut.swimming:
@@ -204,6 +212,28 @@ func _objective() -> String:
 		if world.mission.photographed and world.mission.recovered: return "Return to the boarding ramp"
 	return world.mission.status.get_slice(" · ",0)
 
+func _drift_scope(ship: ExploreShip) -> void:
+	# Two scales on either side leave the hull and the landscape visible.
+	var center := Vector2(_width,_height)*.5
+	var radius := minf(_width*.27,_height*.34)
+	var drift := Vector2(ship.velocity.dot(world.camera.basis.x),-ship.velocity.dot(world.camera.basis.y))
+	var clear := world.local_landing.status.is_empty()
+	var color := MINT if clear else GOLD
+	for side: int in [-1,1]:
+		var start := 0. if side==1 else PI
+		draw_arc(center,radius,start-.68,start+.68,38,Color(INK,.64),6.,true)
+		draw_arc(center,radius,start-.68,start+.68,38,Color(color,.86),2.,true)
+		for i in range(-4,5):
+			var axis := Vector2.from_angle(start+float(i)*.16)
+			draw_line(center+axis*radius,center+axis*(radius+(19. if i==0 else 8.)),color,2.,true)
+		var pin := center+Vector2(radius*side,0.)
+		# Each scale shows one axis of motion, from -8 to +8 m/s.
+		var speed := drift.x if side<0 else drift.y
+		var point := center+Vector2.from_angle(start+clampf(speed/8.,-1.,1.)*.64*side)*radius
+		draw_circle(point,9.,INK)
+		draw_circle(point,5.,color)
+		_text(pin+Vector2(38. if side>0 else -198.,8.),("FWD " if side>0 else "SIDE ")+("%+.1f"%(-speed if side>0 else speed)),20,color,true,160.,HORIZONTAL_ALIGNMENT_LEFT if side>0 else HORIZONTAL_ALIGNMENT_RIGHT)
+
 func _telemetry() -> void:
 	var ship := world.ship
 	var temp := ship.flight.hull_temperature
@@ -229,6 +259,23 @@ func _telemetry() -> void:
 	if ship.flight.density > .001: phase += "    /    MACH %.2f" % ship.flight.mach
 	_text(Vector2(r,base+5),phase,20,PAPER)
 	if ship.landed: return
+	if world.local_landing.overhead(world): _drift_scope(ship)
+	if not berth and ship.autopilot==ExploreShip.Mode.MANUAL:
+		var state := "ASSIST" if ship.assist else "INERTIAL"
+		var accent := ICE if ship.assist else GOLD
+		if ship.handling.stopping: state = "BRAKING"
+		elif ship.handling.boost: state = "BOOST"
+		elif ship.assist and ship.handling.approach>.1: state = "PRECISION"
+		elif ship.assist and not ship.pursuit.is_zero_approx(): state = "PURSUIT"
+		_text(Vector2(x,base-85),state,21,accent,true)
+		if world.local_landing.available(world):
+			var status: String = world.local_landing.status
+			var descent := ship.vertical_speed
+			var info := "LAND HERE" if status.is_empty() else status.to_upper()
+			var hue := MINT if status.is_empty() and descent>=-ExploreShip.SAFE_VERTICAL else GOLD
+			_text(Vector2(x+234,base-85),"%+.1f M/S    /    %s"%[descent,info],20,hue)
+		elif ship.velocity.length()>12. and ship.assist:
+			_text(Vector2(x+234,base-85),"STOP IN    %.1f M"%ship.handling.braking_distance if ship.handling.braking_distance<10. else "STOP IN    %.0f M"%ship.handling.braking_distance,20,ICE)
 	if berth and world.port.standoff(ship)>295.:
 		_waypoint(world.port.indicator(ship.position),"MERIDIAN",world.port.standoff(ship))
 	var level := Vector2(_width*.5,_height*.49)
@@ -303,6 +350,7 @@ func _controls() -> void:
 		else:
 			if world.astronaut.zero_gravity:
 				at.x = _key(at,"F","Release" if world.astronaut.tether else "Retrieve",ICE)
+				at.x = _key(at,"X","Brake")
 			elif world.astronaut.boarding:
 				at.x = _key(at,"F","Stop boarding",ICE)
 			elif world.interior.can_board(local):
@@ -340,7 +388,7 @@ func _controls() -> void:
 				if world.port.available(ship): at.x = _key(at,"K","Dock")
 				at.x = _key(at,"H","Leave seat")
 			else:
-				at.x = _key(at,"N","Guided descent",ICE)
+				at.x = _key(at,"N","Land here" if world.local_landing.available(world) else "Guided descent",ICE)
 				at.x = _key(at,"G","Gear")
 				at.x = _key(at,"X","Brake")
 		at.x = _key(at,"C","View")

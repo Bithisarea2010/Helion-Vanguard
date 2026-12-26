@@ -5,7 +5,7 @@ signal settings_changed
 signal enemies_changed(enabled: bool)
 signal mission_ended(victory: bool, stats: Dictionary)
 
-const VERSION := "2.0.1"
+const VERSION := "2.0.2"
 const SETTINGS_PATH := "user://settings.cfg"
 const SAVE_PATH := "user://save.cfg"
 const MIN_RENDER_SCALE := 0.50
@@ -20,6 +20,8 @@ enum VSyncMode { OFF, ON, ADAPTIVE }
 const DEFAULT_BINDINGS := {
 	"toggle_enemies": [{"t":"key","c":KEY_Y}],
 	"pursuit": [{"t":"key","c":KEY_Z}],
+	"exp_slide_left": [{"t":"key","c":KEY_COMMA}],
+	"exp_slide_right": [{"t":"key","c":KEY_PERIOD}],
 	"exp_flares": [{"t":"key","c":KEY_1}],
 	"thrust_forward": [{"t": "key", "c": KEY_W}, {"t": "jaxis", "a": JOY_AXIS_TRIGGER_RIGHT, "v": 1.0}],
 	"thrust_back": [{"t": "key", "c": KEY_S}, {"t": "jaxis", "a": JOY_AXIS_TRIGGER_LEFT, "v": 1.0}],
@@ -75,6 +77,8 @@ const DEFAULT_BINDINGS := {
 const ACTION_LABELS := {
 	"toggle_enemies": "Toggle enemies in flight",
 	"pursuit": "Track selected contact (hold)",
+	"exp_slide_left": "Lateral thrust left",
+	"exp_slide_right": "Lateral thrust right",
 	"exp_flares": "Deploy flares on patrol",
 	"thrust_forward": "Forward thrust", "thrust_back": "Brake / reverse",
 	"strafe_left": "Strafe left", "strafe_right": "Strafe right",
@@ -367,7 +371,7 @@ func _setup_input_map() -> void:
 			InputMap.add_action(action, 0.25)
 		InputMap.action_erase_events(action)
 		var binds: Array = settings.bindings.get(action, DEFAULT_BINDINGS[action])
-		if action in ["toggle_enemies","pursuit","exp_flares"] and not settings.bindings.has(action) and occupied.has(binds[0].c):
+		if action in ["toggle_enemies","pursuit","exp_flares","exp_slide_left","exp_slide_right"] and not settings.bindings.has(action) and occupied.has(binds[0].c):
 			for fallback in [KEY_I,KEY_O,KEY_4,KEY_5,KEY_6,KEY_7,KEY_8,KEY_9,KEY_0]:
 				if not occupied.has(fallback):
 					binds = [{"t":"key","c":fallback}]

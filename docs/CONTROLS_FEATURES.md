@@ -1,4 +1,4 @@
-# Flight guide · Planetfall 2.0.1
+# Flight guide · Planetfall 2.0.2
 
 **Settings → Controls** shows the active bindings. The same buttons serve different roles in combat, exploration and the camera. On a controller the prompts follow the latest input device. We exercised the controls with simulated Godot gamepad events. Physical controller hardware was not tested.
 
@@ -14,12 +14,13 @@ Open **Fly** to choose a destination, spacecraft, time, weather and camera style
 | F in manual flight | Cycle primary, secondary and linked guns |
 | 1 in manual flight | Release three decoys from one flare cartridge |
 | W / S, A / D | Forward or reverse thrust, turn |
+| Comma / period | Slide left or right without turning. On a controller, move the right stick sideways |
 | Up / Down, Q / E | Pitch, roll |
 | Space / Ctrl | Rise or descend. Swim up or dive in deep water |
 | Mouse, hold Alt, C | Steer, look around, change camera |
-| N | Start a guided descent or launch after boarding |
+| N | Approach the survey site, land at a selected spot with gear down below 225 m, or launch when parked |
 | G / M | Landing gear and flight assist |
-| X | Cancel guidance and brake |
+| X | Cancel guidance and brake. During a spacewalk, arrest suit drift |
 | B / J | Select a planet, then start a transfer while in orbit |
 | K | Dock at Meridian or depart from its deck |
 | H | Leave the pilot seat when safe |
@@ -33,6 +34,15 @@ Open **Fly** to choose a destination, spacecraft, time, weather and camera style
 ![Tycho cabin in the survey ship](evidence/planetfall/cabin.jpg)
 
 A fast atmospheric descent increases thermal load. Watch the hull readout and use **X** to cancel and slow down. The local atmosphere, winds and gravity depend on the world. Selene has no atmosphere. When walking aft, let the hatch deploy before stepping onto the ramp.
+
+### Flying by hand
+
+* **Assisted flight** compensates for gravity and low-speed wind. Release thrust to slow down. **X** takes priority even during boost and restores assist. To accelerate again, release the held thrust controls and apply fresh thrust. The stop distance on the chase display is an estimate. Air resistance and transfer-drive braking change it at speed.
+* **M** disengages assist. Turn and roll freely while momentum carries the ship along its previous path. Gravity and aerodynamic forces still act on the ship. Use **Space** and **Ctrl** for vertical thrust. In assisted flight these follow local vertical. In inertial flight they follow the ship.
+* In assisted patrol flight, hold **Z** with **W** to track a selected contact and slow as you reach firing range. **Shift** overrides the range limit. **R** switches targets.
+* For a short hop, hold **Space** to lift off. Lowered gear progressively softens thrust near the surface. **Comma** and **period** move the ship across a clearing. From chase view, tap **C** twice for an overhead landing view. The nose points to the top of the display. The two markers show sideways and forward drift. Try to centre both.
+* Below 225 m with gear down in manual flight, **N** checks the ground under the wheels, the hull's path down and your approach speed. Stay at or below 18 m/s, keep the hull level and choose dry, even terrain. **X** cancels. Raise the gear with **G** to use **N** for the original survey site. For a fully manual touchdown, keep the gear down and hold **Ctrl** for a gentle descent. Give the ship room to slow down.
+* In a spacewalk, aim the visor and thrust forward to climb or dive. **X** stops drift. Use **F** within 300 m to return to the airlock.
 
 ### Patrol rules
 
@@ -67,6 +77,8 @@ Choose **Fly → Operations** before launch, or open **Esc** in the pilot seat, 
 | Targeting computer / charge lightspeed | K / hold L |
 | Cycle camera / photo mode | C / P |
 | Tactical map / pause | B / Esc |
+
+The fighter configuration has its own controls. **A / D** strafe and **X** matches target velocity. Assisted turns use lateral thrust to reduce slip. In free drift, rotating the nose leaves your existing momentum intact. Boost and lightspeed exit have a braking interval. Glancing contact transfers less energy than a head-on impact.
 
 The tactical map is live. **R** selects the next track, with current mission targets first. **T** changes range. Use the wheel or **+ / −** to zoom. The short line shows three seconds of travel at the current velocity. The vertical tick indicates elevation. An edge chevron marks an off-scale track. Press **B** or **Esc** to return with your selected target.
 
