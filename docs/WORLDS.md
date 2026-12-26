@@ -10,6 +10,10 @@ Open **Fly** and choose a destination and spacecraft. For an uninterrupted surve
 | Vesper | 46.5 km | 7.41 m/s² | 7.3 km | 15.5 km | Salt flats, iron mesas, succulents and brine |
 | Selene | 12 km | 1.62 m/s² | Airless | 8.2 km | Crater rim, ejecta and basalt fragments |
 
+### Landing away from a survey site
+
+Start the guided descent with **N**. Press **X** to take control while you still have room to slow down. For a small relocation after landing, hold **Space** to lift off and leave the gear down. Below 225 m in manual flight, use **G** if needed to extend the gear. Press **C** twice from chase view to look down. Use **comma / period** to slide and **W / S** to adjust your fore and aft position. Slow to 18 m/s or less and press **N** over clear, level ground. The approach can stop if obstacles appear under a wing. Move to a clearing and try again. With the gear up, **N** returns to the survey site.
+
 These [survey](../scripts/explore/SurveyMission.gd) steps use the default keys. **F1** shows your current bindings.
 
 1. Press **N** in orbit to land or **X** to cancel guidance and brake. After touchdown press **H**, back up with **S**, press **F** near the airlock and wait for the ramp.

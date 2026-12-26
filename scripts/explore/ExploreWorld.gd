@@ -15,6 +15,11 @@ var terrain: TerrainStreamer
 var vegetation: VegetationStreamer
 var ship: ExploreShip
 var director := CinematicDirector.new()
+var local_landing := preload("res://scripts/explore/LocalLanding.gd").new()
+var _camera_fov := 58.
+var _follow_roll := 0.
+var _boom_lag := Vector3.ZERO
+var _framing := Vector3.ZERO
 var survey_camera := SurveyCamera.new()
 var navigator := TransferNavigator.new()
 var destination := 1
@@ -187,7 +192,8 @@ func _physics_process(dt: float) -> void:
 	ship.camera_control = survey_camera.active()
 	patrol.steer(dt)
 	var initial_velocity := ship.velocity
-	ship.simulate(dt,planet,sampler,relative,survey_direction,weather.wind)
+	var destination_dir := local_landing.track(self,dt)
+	ship.simulate(dt,planet,sampler,relative,destination_dir,weather.wind)
 	_seat_response(ship.velocity-initial_velocity,dt)
 	if port.contact(ship,previous):
 		notify("Meridian   /   Pad 14 secured   ·   "+Game.action_hint("exp_leave")+" to leave seat")
@@ -306,11 +312,18 @@ func _update_camera(dt: float) -> void:
 	ship.model.visible = camera_mode != 1
 	interior.visible = camera_mode == 1 or interior.open
 	if camera_mode == 1:
+		_framing = Vector3.ZERO
 		camera.fov = 68.0
 		var cushion := Basis(Vector3.RIGHT,sway.z*.23) * Basis(Vector3.BACK,-sway.x*.34)
 		camera.transform = ship.transform * Transform3D(cushion*view,FlightDeck.EYE+sway)
 	else:
-		var rear := ship.basis * view
+		# Follow the nose, but keep the horizon readable through a bank. The
+		# camera spring is stored in hull space, independent of world rebases.
+		var assisted := ship.assist and ship.autopilot==ExploreShip.Mode.MANUAL and not ship.landed
+		var reduce: bool = Game.settings.reduced_motion
+		var cancel_roll := -ship.bank*(.98 if reduce else .76) if assisted else 0.
+		_follow_roll = lerp_angle(_follow_roll,cancel_roll,1.-exp(-dt*28.))
+		var rear := ship.basis * Basis(Vector3.BACK,_follow_roll) * view
 		var orbital := smoothstep(1800.,planet.orbit_height(),altitude) if not navigator.active else 0.
 		var berth := ship.berthed or ship.autopilot == ExploreShip.Mode.BERTH
 		if berth:
@@ -319,21 +332,62 @@ func _update_camera(dt: float) -> void:
 			orbital = .58*(1.-smoothstep(44.,176.,port.standoff(ship)))
 		var gap := clampf(float(Game.settings.cam_distance),.72,1.5)
 		var boom := lerpf(28.,24.,orbital) * gap
+		var flight := not berth and not ship.landed and ship.autopilot==ExploreShip.Mode.MANUAL
 		var high_rise := lerpf(15.,6.4,clampf((-ship.pitch-.15)*3.,0.,1.))
-		var target := ship.position + rear*(sway*10.4) + rear.z * boom + rear.y * lerpf(5.5,high_rise,orbital) * gap
-		if camera_mode == 2:
+		var elevation := lerpf(5.5,high_rise,orbital)*gap
+		var tilt := lerpf(-.048,-.46+clampf(-ship.pitch-.15,0.,.39),orbital)
+		if flight:
+			# Keep the boresight in the same part of the screen through a
+			# pitch change. Previously nose-up moved it almost off screen.
+			var swoop := smoothstep(25.,370.,ship.velocity.length())
+			boom = (26.5+swoop*2.6*motion)*gap
+			tilt = lerpf(-.111,-.061,ship.handling.approach)
+			elevation = tan(.182-tilt)*boom
+		# Ease changes to the chase rig on takeoff and guidance handoffs.
+		# Do this in local space so steering and origin shifts have no lag.
+		var framing := Vector3(boom,elevation,tilt)
+		var snap := dt<=0. or _framing.is_zero_approx()
+		_framing = framing if snap else _framing.lerp(framing,1.-exp(-dt*8.))
+		boom = _framing.x
+		elevation = _framing.y
+		tilt = _framing.z
+		var slip := Vector3.ZERO
+		if flight and not reduce and not _freelook:
+			var body_velocity := rear.transposed()*ship.velocity
+			slip = (Vector3(-body_velocity.x,-body_velocity.y,0.)*.006).limit_length(.68)*motion
+		_boom_lag = _boom_lag.lerp(slip,1.-exp(-dt*7.8))
+		var target := ship.position+rear*(sway*8.2+_boom_lag+Vector3(0.,elevation,boom))
+		var overhead := local_landing.overhead(self)
+		if overhead:
+			target = ship.position+up*maxf(39.,gap*39.)
+		elif camera_mode == 2:
 			target = ship.position + rear.z * 26.0 + rear.x * 30.0 + up * 15.0
+		var nominal := target
 		var offset := target - active_body.position
 		var floor_height := planet.radius + planet.ground_at(sampler,offset.normalized()) + 1.15
 		if offset.length() < floor_height:
 			target = active_body.position + offset.normalized() * floor_height
 		camera.position = target
-		camera.fov = 54.0 + smoothstep(200.0,1700.0,ship.velocity.length())*8.0*float(Game.settings.fov_motion)
+		var dynamic_fov := 0. if reduce else float(Game.settings.fov_motion)
+		var lens := 54.+smoothstep(200.,1700.,ship.velocity.length())*8.*dynamic_fov
+		if flight: lens = 58.+smoothstep(45.,540.,ship.velocity.length())*10.*dynamic_fov
+		_camera_fov = lerpf(_camera_fov,lens,1.-exp(-dt*6.4)) if dt>0. else lens
+		camera.fov = _camera_fov
 		if camera_mode == 0:
-			var tilt := lerpf(-.048, -.46 + clampf(-ship.pitch-.15,0.,.39),orbital)
 			camera.basis = rear * Basis(Vector3.RIGHT,tilt)
+			if not target.is_equal_approx(nominal):
+				# The boom has risen to clear a hill. Pitch back down to keep
+				# the craft in frame instead of staring above the ridge.
+				var dir := (nominal-camera.basis.z*boom-target).normalized()
+				if absf(dir.dot(rear.y))<.995: camera.basis = Basis.looking_at(dir,rear.y)
+		elif overhead:
+			# Put the projected nose at twelve o'clock. The navigation
+			# heading stays defined even when the nose points vertically.
+			var level := PlanetDefinition.tangent_frame(up)*Basis(Vector3.UP,ship.heading)
+			camera.basis = Basis(level.x,-level.z,up)
 		else:
-			camera.look_at(ship.position,up)
+			var to_ship := (ship.position-target).normalized()
+			camera.look_at(ship.position,up if absf(to_ship.dot(up))<.998 else rear.x)
 	if effects != null and effects.stress > 0.01:
 		var amplitude := effects.stress * (.028 if camera_mode == 1 else .115) * motion
 		var buffet := .65*sin(elapsed*37.)+.28*sin(elapsed*48.7)+.21*cos(elapsed*21.)
@@ -446,6 +500,7 @@ func _unhandled_input(event: InputEvent) -> void:
 	elif _pressed(event,"exp_landing"):
 		if ship.berthed: _berth()
 		elif navigator.active or port.leg!=MeridianPort.Leg.IDLE: notify("Cancel guidance with "+Game.action_hint("exp_brake"))
+		elif local_landing.available(self): local_landing.engage(self)
 		else: ship.set_guidance(ExploreShip.Mode.ASCEND if ship.landed else ExploreShip.Mode.DESCEND)
 	elif _pressed(event,"exp_route"):
 		if not navigator.active:
@@ -454,7 +509,11 @@ func _unhandled_input(event: InputEvent) -> void:
 			notify("Route set for "+bodies[destination].definition.display_name.capitalize()+" · "+Game.action_hint("exp_transfer")+" to transfer")
 	elif _pressed(event,"exp_transfer"): _transfer()
 	elif _pressed(event,"exp_gear"):
-		if not ship.landed and port.leg==MeridianPort.Leg.IDLE: ship.gear_down = not ship.gear_down
+		if not ship.landed and ship.autopilot==ExploreShip.Mode.MANUAL and port.leg==MeridianPort.Leg.IDLE:
+			ship.gear_down = not ship.gear_down
+			if ship.gear_down:
+				notify("Gear down   /   Precision thrust below 120 m")
+			else: notify("Gear up   /   Cruise thrust")
 	elif _pressed(event,"exp_assist"):
 		ship.assist = not ship.assist
 		notify("Flight assist " + ("online" if ship.assist else "offline"))
@@ -611,7 +670,9 @@ func _toggle_pause(database := false, gallery := false) -> void:
 			["RT LT   /   LS ← →" if pad else _guide_keys(["thrust_forward","thrust_back"])+"    /    "+_guide_keys(["strafe_left","strafe_right"]), "Forward and reverse thrust    /    Turn"],
 			["LS ↑ ↓   /   D-pad ← →" if pad else "↑ ↓    /    "+_guide_keys(["roll_left","roll_right"]), "Pitch    /    Roll"],
 			["RS ↑ ↓    /    "+Game.action_hint("boost") if pad else _guide_keys(["move_up","move_down","boost"]), "Vertical thrust    /    Boost or run" if pad else "Climb    /    Descend    /    Boost or run"],
-			[_guide_keys(["exp_gear","exp_assist"]), "Landing gear    /    Flight assist"],
+			[_guide_keys(["exp_gear","exp_assist"]), "Landing gear    /    Flight assist or inertial flight"],
+			[_guide_keys(["exp_gear","exp_landing"]), "Gear down below 225 m, then land here at ≤ 18 m/s"],
+			["RS ← →" if pad else _guide_keys(["exp_slide_left","exp_slide_right"]), "Lateral thrust    /    Slide without turning"],
 			[_guide_keys(["exp_leave","exp_use"]), "Leave seat    /    Pilot, open airlock or board"],
 			["LS    /    RS" if pad else "W A S D   /   Mouse", "Walk    /    Look around on foot"],
 			["RT    /    LT" if pad else _guide_keys(["move_up","move_down"]), "Jump or climb    /    Crouch or dive"],

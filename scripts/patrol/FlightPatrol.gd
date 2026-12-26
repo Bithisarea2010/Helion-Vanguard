@@ -25,7 +25,6 @@ var earned := 0
 var battles := {}
 var wave_live := false
 var _planet := ""
-var _mouse := Vector2.ZERO
 var _last_landed := false
 var _safety := true
 var _entered := false
@@ -66,7 +65,7 @@ func _rules(active: bool) -> void:
 	_clear()
 	respawn = 1.15
 	_arm_delay = 0.
-	ship.helm = Vector2.ZERO
+	ship.handling.cancel_motion()
 	damage_time = 0.
 	hit_time = 0.
 	world.notify("Enemies on   /   Patrols active" if active else "Enemies off   /   Airspace clear",2.0)
@@ -169,25 +168,29 @@ func _mouse_mode(capture: bool) -> void:
 
 func steer(dt: float) -> void:
 	ship.pursuit = Vector3.ZERO
-	ship.helm = Vector2.ZERO
+	ship.pursuit_speed = -1.
 	var fly: bool = manual() and world.camera_mode!=2 and not world._freelook and down_time<=0.
 	_mouse_mode(fly)
 	if not fly:
-		_mouse = Vector2.ZERO
+		ship.handling.cancel_motion()
 		return
 	var hold: bool = Input.is_action_pressed("pursuit") or (Game.pad_active and Game.settings.aim_assist and Input.is_action_pressed("fire_primary"))
 	if hold and guns.has_target():
 		ship.pursuit = guns.lead_dir()
-		_mouse = Vector2.ZERO
-	else:
-		ship.helm = _mouse.limit_length(1.)
-		_mouse *= exp(-dt*7.6)
+		ship.handling.cancel_motion()
+		# In assisted pursuit, close to weapons range without ploughing
+		# through the target. Manual boost overrides the range keeper.
+		var gap := guns.target.global_position-ship.global_position
+		var drift: Vector3 = guns.target.get_velocity() if guns.target.has_method("get_velocity") else Vector3.ZERO
+		var stand_off := 290. if guns.target is CapitalShip or guns.target is Subsystem else 115.
+		ship.pursuit_speed = maxf(0.,drift.dot(gap.normalized())+(gap.length()-stand_off)*.98)
 
 func action(event: InputEvent, pad: bool) -> bool:
 	if not ship.piloted or ship.landed or world.survey_camera.active() or world._freelook or world.camera_mode==2: return false
 	if event is InputEventMouseMotion:
 		if Input.mouse_mode==Input.MOUSE_MODE_CAPTURED and manual():
-			_mouse = (_mouse+Vector2(event.relative.x,-event.relative.y)*float(Game.settings.mouse_sens)*.016).limit_length(1.45)
+			var motion: Vector2 = event.screen_relative if not event.screen_relative.is_zero_approx() else event.relative
+			ship.handling.add_motion(motion,Game.settings.mouse_sens)
 			if event.relative.length_squared()>4.: world.director.skip()
 		return false
 	if not event.is_pressed() or event.is_echo() or not combat_view(): return false

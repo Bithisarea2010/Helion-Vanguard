@@ -1,4 +1,37 @@
-# Planetfall 2.0.1 · Unified flight
+# Planetfall 2.0.2 · Flight handling
+
+Hold **W** for a straight run, turn with **A / D** and press **X** with **W** still down. The brake wins. Release the thrust key and press it again to accelerate. **M** switches between assisted and inertial flight. In free flight, **comma / period** move the ship sideways. In fleet operations, strafe with **A / D** and use **X** to match a target.
+
+## Choosing a landing site
+
+In free flight with the gear down below 225 m, press **C** twice from chase view. Keep the nose at the top and use the forward and sideways markers to judge drift. At 18 m/s or less, **N** checks the slope, water, all four wheel positions and the hull's path down. A newly streamed obstacle can interrupt a descent. Press **X** to cancel. With the gear up, **N** still takes you to the survey site.
+
+![Overhead landing view with lateral and forward drift scales above Elysian](evidence/handling/landing-view.png)
+
+## Measurements from the Vanguard
+
+[HandlingProbe](../tests/HandlingProbe.gd) runs repeatable controls against the actual force model. These figures compare the same 60 Hz exercises over Elysian. They describe this hull and starting state.
+
+| Exercise | 2.0.1 | 2.0.2 |
+| --- | ---: | ---: |
+| Turn after 100 ms of steering | 0.47° | 5.32° |
+| Extra turn after releasing a half-second steering input | 13.62° | 4.16° |
+| Speed after 1 s of braking from 120 m/s with thrust held | 180 m/s | 0 m/s |
+| Travel during that second | 150.50 m | 26.18 m |
+| Slip angle 1 s after a powered turn | 23.99° | 0.15° |
+| Drift over 8 s at a hover in 22 m/s wind | 2.551 m | Below 0.001 m |
+
+[PilotHandling](../tests/PilotHandling.gd) checks eight mission fighters at simulated 30, 60 and 120 Hz. The Vanguard held 128 m/s at cruise and had 14.73° slip after the 60 Hz quarter-turn. [ApproachContact](../tests/ApproachContact.gd) measured 1.99 to 2.10 m of wheel rollout in the same three rate cases. [BootMotionProbe](../tests/BootMotionProbe.gd) measured a 12.9 cm walking stop and 6.9 cm peak vertical eye movement in one step over a 19 cm curb.
+
+## Verification for 2.0.2
+
+Godot 4.7.2 stable, Forward+ on Metal, Apple M1. Across 27 headless test runs, 3,314 checks passed. Three windowed runs passed 213 checks including captures. The unified flight test exercised a patrol through touchdown. The mission test covered ten operations and all eight fighter setups. The [local approach](../tests/LocalLandingProbe.gd) rejected an obstructed site, moved to a clearing, cancelled and resumed descent, landed within 1 cm of the selected point in that run, and walked the pilot off and back into the ship. Gamepad tests used simulated events. These runs do not establish frame rates on other Macs. See [reproduction commands](BUILD.md) and [limits](LIMITATIONS.md).
+
+The build used a clean source archive excluding optional MP3s. All 114 asset digests and 95 pack checks passed. The arm64 ZIP passed an integrity check. Its extracted app matched the build, passed strict ad hoc signature verification and replaced the previous app on the test Mac. The installed release ran the Elysian descent at High, 85% scale and 1280 × 720. It reported 15.5 km in orbit, 901 K peak skin temperature, zero speed on the ground and a validated descent.
+
+---
+
+## Planetfall 2.0.1 · Unified flight
 
 ## How to reproduce the new flight
 

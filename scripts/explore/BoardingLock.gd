@@ -60,22 +60,36 @@ func _solid(parent: Node3D, size: Vector3, pos: Vector3) -> StaticBody3D:
 	parent.add_child(body)
 	return body
 
+static func ramp_tip(angle: float) -> Vector3:
+	return SILL + Basis(Vector3.RIGHT,angle)*Vector3.BACK*LENGTH
+
+static func contact_angle(craft: Transform3D, sampler: PlanetSampler) -> float:
+	# Solve the hinge arc in the planet frame, once per opening. The toe
+	# moves horizontally as well as vertically. Reusing the last deployed
+	# toe as a reference made successive openings alternate on a slope.
+	var shallow := asin(.03)
+	var steep := asin(.68)
+	for i in 10:
+		var angle := (shallow+steep)*.5
+		var point := craft*ramp_tip(angle)
+		var gap := point.length()-sampler.definition.radius-sampler.height(point.normalized())
+		if gap>0.: shallow = angle
+		else: steep = angle
+	return (shallow+steep)*.5
+
 func command(open: bool) -> void:
 	if target == open: return
 	target = open
 	set_physics_process(true)
 	if open and _ship.berthed:
 		_angle = asin(DROP/LENGTH)
-		foot = SILL + Basis(Vector3.RIGHT,_angle)*Vector3(0,0,LENGTH)
+		foot = ramp_tip(_angle)
 	elif open and _ship.landed:
-		# Adapt to a slope at the end of the ramp. Transport between
-		# frames stays exact when the terrain origin changes.
 		var world := _ship.get_parent() as ExploreWorld
-		var point := _ship.to_global(foot) - world.active_body.position
-		var altitude := point.length() - world.planet.radius
-		var gap := altitude - world.sampler.height(point.normalized())
-		_angle = asin(clampf((DROP + gap)/LENGTH,.03,.68))
-		foot = SILL + Basis(Vector3.RIGHT,_angle)*Vector3(0,0,LENGTH)
+		var craft := _ship.global_transform
+		craft.origin -= world.active_body.global_position
+		_angle = contact_angle(craft,world.sampler)
+		foot = ramp_tip(_angle)
 	AudioMgr.play_ui("hv_transit",-15.,.72)
 	_pulse = .8
 

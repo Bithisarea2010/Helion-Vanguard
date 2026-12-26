@@ -31,7 +31,8 @@ const ORBIT_SPEED := 1550.0
 # energy costs, ammunition, beams and weapon groups are shared across flights.
 var team := Combatant.TEAM_FRIEND
 var armament: Node
-var helm := Vector2.ZERO
+var handling := preload("res://scripts/explore/PilotDynamics.gd").new()
+var pursuit_speed := -1.
 var pursuit := Vector3.ZERO
 
 func incoming_missile(_missile: Node) -> void:
@@ -92,6 +93,7 @@ func setup(id: String, preview := false) -> void:
 	ship_id = id
 	var spec: Dictionary = ShipDB.SHIPS[id]
 	mass_kg = float(spec.mass) * 1000.0
+	handling.cruise = float(spec.speed)*1.42
 	thrust_scale = clampf(float(spec.accel) / 60.0, 0.65, 1.4)
 	turn_rate = clampf(float(spec.turn) / 1.1, 0.65, 1.4)
 	assist = not bool(Game.settings.momentum_mode)
@@ -152,6 +154,7 @@ func _build_gear() -> void:
 			gear_parts.append(gear)
 
 func set_guidance(mode: int) -> void:
+	handling.reset()
 	autopilot = mode
 	braking = false
 	if mode == Mode.DESCEND:
@@ -162,6 +165,7 @@ func set_guidance(mode: int) -> void:
 func arrest() -> void:
 	autopilot = Mode.MANUAL
 	braking = not landed
+	handling.brake_inhibit = braking
 	assist = true
 
 func _move_gear(dt: float) -> void:
@@ -174,44 +178,31 @@ func _move_gear(dt: float) -> void:
 			gear.rotation.x = (1.0 - extended) * (1.38 if gear.position.z < 0.0 else -1.38)
 			gear.scale.y = maxf(0.02, (0.25 + 0.811 * extended) * (1.0 - _spring * 0.062))
 
-func _steer(dt: float, up: Vector3, clearance: float, altitude: float) -> void:
-	var pilot := piloted and not camera_control and autopilot == Mode.MANUAL
-	var yaw_target := 0.0
-	var pitch_target := 0.0
-	var roll_target := 0.0
-	if pilot:
-		yaw_target = clampf(Input.get_axis("strafe_left","strafe_right") + Input.get_axis("yaw_left","yaw_right"), -1, 1)
-		pitch_target = Input.get_axis("pitch_down", "pitch_up")
-		pitch_target += float(Input.is_physical_key_pressed(KEY_UP)) - float(Input.is_physical_key_pressed(KEY_DOWN))
-		yaw_target = clampf(yaw_target + helm.x,-1.,1.)
-		pitch_target += helm.y
-		if Game.settings.invert_y: pitch_target *= -1.0
-		if not pursuit.is_zero_approx():
-			# Steer towards the lead point at the hull's rated turn speed.
-			# Heading and pitch are local to the moving planetary tangent.
-			var bearing := PlanetDefinition.tangent_frame(up).inverse()*pursuit
-			var azimuth := atan2(-bearing.x,-bearing.z)
-			var elevation := asin(clampf(bearing.y,-1.,1.))
-			yaw_target = clampf(-angle_difference(heading,azimuth)*4.0,-1.,1.)
-			pitch_target = clampf((elevation-pitch)*4.0,-1.,1.)
-		roll_target = Input.get_axis("roll_left","roll_right")
-	var weight := 1.0 - exp(-dt * (14.0 - 8.0 * float(Game.settings.control_smoothing)))
-	input_yaw = lerpf(input_yaw, yaw_target, weight)
-	input_pitch = lerpf(input_pitch, clampf(pitch_target,-1,1), weight)
-	input_roll = lerpf(input_roll, roll_target, weight)
-	if pilot:
-		heading = wrapf(heading - input_yaw * dt * 0.95 * turn_rate, -PI, PI)
-		pitch = clampf(pitch + input_pitch * dt * turn_rate * 0.84, -1.46, 1.46)
-	elif not camera_control and autopilot not in [Mode.TRANSFER,Mode.BERTH]:
-		var auto_pitch := -0.46 * smoothstep(90.0, 3300.0, clearance)
-		if autopilot == Mode.ASCEND: auto_pitch = 0.42 * smoothstep(5.0, 800.0, clearance)
-		if autopilot == Mode.MANUAL: auto_pitch = 0.0
-		pitch = lerpf(pitch, auto_pitch, 1.0 - exp(-dt * 2.5))
-		if autopilot == Mode.DESCEND:
-			heading = lerp_angle(heading, 0.0, 1.0 - exp(-dt * 1.2))
-	bank = lerpf(bank, -input_yaw * 0.53 - input_roll * 1.20, 1.0 - exp(-dt * 3.2))
+func _steer(dt: float, up: Vector3, clearance: float, target_direction: Vector3) -> void:
+	if autopilot==Mode.MANUAL:
+		if piloted and not camera_control:
+			handling.attitude(self,up,clearance,dt)
+		else:
+			handling.reset()
+		return
+	input_roll = 0.
+	input_pitch = 0.
+	input_yaw = 0.
 	var ref := PlanetDefinition.tangent_frame(up)
-	var aim := ref * Basis(Vector3.UP, heading) * Basis(Vector3.RIGHT, pitch) * Basis(Vector3.BACK, bank)
+	if autopilot in [Mode.ASCEND,Mode.DESCEND]:
+		var auto_pitch := -.46*smoothstep(90.,3300.,clearance)
+		if autopilot==Mode.ASCEND:
+			auto_pitch = .42*smoothstep(5.,800.,clearance)
+		else:
+			# Face the actual course to the pad, even when starting a
+			# descent after flying around the far side of the planet.
+			var course := ref.transposed()*target_direction
+			if Vector2(course.x,course.z).length()>.00085 and clearance>100.:
+				var yaw := atan2(-course.x,-course.z)
+				heading = rotate_toward(heading,yaw,dt*turn_rate*1.35)
+		pitch = lerpf(pitch,auto_pitch,1.-exp(-dt*2.5))
+	bank = lerp_angle(bank,0.,1.-exp(-dt*3.2))
+	var aim := ref * Basis(Vector3.UP,heading) * Basis(Vector3.RIGHT,pitch) * Basis(Vector3.BACK,bank)
 	if autopilot == Mode.BERTH: aim = berth_aim
 	elif autopilot == Mode.TRANSFER and transfer_target.length_squared() > 0.1:
 		var dir := transfer_target.normalized()
@@ -250,24 +241,6 @@ func _guidance_velocity(planet: PlanetDefinition, relative: Vector3, target_dire
 	var horizontal := minf(1320.0, minf(distance * 1.2, sqrt(distance * 121.0)))
 	return (lateral * horizontal - up * inward).limit_length(1350.0)
 
-func _manual_thrust(up: Vector3) -> Vector3:
-	var result := Vector3.ZERO
-	var throttle := Input.get_axis("thrust_back", "thrust_forward") if piloted and not camera_control else 0.0
-	var vertical := Input.get_axis("move_down", "move_up") if piloted and not camera_control else 0.0
-	var push := not camera_control and Input.is_action_pressed("boost") and not thermal_trip
-	var boost := lerpf(3.5, 1.0, flight.thermal_limit) if push else 1.0
-	input_thrust = maxf(absf(throttle),absf(vertical) * 0.7)
-	lift_thrust = maxf(0.,vertical)
-	result += (-basis.z * throttle * 60.0 + up * vertical * 52.0) * boost * thrust_scale
-	if absf(throttle) + absf(vertical) > 0.1: braking = false
-	if braking:
-		result -= velocity.normalized() * 175.0
-	elif assist:
-		# Dampen cross-track drift while retaining momentum during a bank.
-		var drift := velocity.slide(up).slide(basis.z.slide(up).normalized())
-		result -= (drift * 0.78).limit_length(36.0)
-	return result
-
 func simulate(dt: float, planet: PlanetDefinition, sampler: PlanetSampler,
 		relative: Vector3, target_direction: Vector3, wind: Vector3) -> void:
 	var up := relative.normalized()
@@ -289,9 +262,9 @@ func simulate(dt: float, planet: PlanetDefinition, sampler: PlanetSampler,
 		gear_down = true
 		if piloted and not berthed and ((not camera_control and Input.is_action_pressed("move_up")) or autopilot == Mode.ASCEND):
 			landed = false
-			velocity = up * 8.0
-		return
-	_steer(dt, up, clearance, altitude)
+			handling.reset()
+		else: return
+	_steer(dt, up, clearance, target_direction)
 	var gravity := planet.gravity_at(altitude)
 	if autopilot != Mode.MANUAL:
 		var desired := _guidance_velocity(planet, relative, target_direction, clearance, altitude)
@@ -308,62 +281,38 @@ func simulate(dt: float, planet: PlanetDefinition, sampler: PlanetSampler,
 		input_thrust = clampf(command.length() / cap, 0.0, 1.0)
 		lift_thrust = clampf(command.dot(up)/58.,0.,1.)
 	else:
-		acceleration += _manual_thrust(up)
-		if assist or not piloted:
-			acceleration += up * gravity
-			if not piloted: acceleration -= flight.drag + flight.lift
-			if braking or input_thrust < 0.01:
-				acceleration -= (velocity * (1.8 if braking else 0.42)).limit_length(42.0)
+		var air := flight.drag+flight.lift
+		acceleration += handling.thrust(self,up,clearance,dt,air)
+		if assist or not piloted: acceleration += up*gravity
 	velocity += acceleration * dt
-	if braking and (velocity.dot(previous) <= 0.0 or velocity.length() < 1.5):
-		velocity = Vector3.ZERO
-		braking = false
+	if autopilot==Mode.MANUAL:
+		if braking and (velocity.dot(previous)<=0. or velocity.length()<.05):
+			velocity = Vector3.ZERO
+			braking = false
+		elif assist and velocity.length_squared()<.0004 and input_thrust==0. and handling.slide==0.:
+			velocity = Vector3.ZERO
 	if autopilot != Mode.TRANSFER:
 		velocity = velocity.limit_length(maxf(2400.0,previous.length() - dt * 1450.0))
 	load_g = lerpf(load_g, (velocity-previous).length() / maxf(dt * 9.81,0.001), 1.0-exp(-dt*5.0))
 	vertical_speed = velocity.dot(up)
 	var before := position
-	var collision := move_and_collide(velocity * dt)
-	if collision:
-		var n := collision.get_normal()
-		var structure := collision.get_collider() as CollisionObject3D
-		var orbital := structure!=null and (structure.collision_layer & MeridianPort.COLLISION)!=0
-		var vessel := structure is CapitalShip or structure is Subsystem
-		if orbital: arrest()
-		var surface := "Station contact" if orbital else "Vessel contact" if vessel else "Terrain contact"
-		_impact(maxf(0.0, -velocity.dot(n)), surface)
-		velocity = velocity.bounce(n) * 0.28
-	# Test after movement, against the same analytic field used for rendering.
-	# This is also the fallback while a collision patch is still being streamed.
-	var next := relative + (position - before)
-	var radial := next.normalized()
-	var surface := sampler.height(radial)
-	var water := not planet.is_moon and surface < planet.ocean_level
-	var gap := next.length() - planet.radius - (planet.ocean_level if water else surface)
-	if gap > STRUT_HEIGHT or velocity.dot(radial) > 0.0: return
-	position += radial * (STRUT_HEIGHT - gap)
-	var descent := maxf(-velocity.dot(radial), 0.0)
-	var horizontal := velocity.slide(radial)
-	var slope := sampler.surface_normal(radial, 3.0).dot(radial)
-	if gear_extension > 0.94 and descent < SAFE_VERTICAL and horizontal.length() < SAFE_LATERAL and not water and slope > 0.955:
-		landed = true
-		autopilot = Mode.MANUAL
-		velocity = Vector3.ZERO
-		pitch = 0.0
-		bank = 0.0
-		basis = PlanetDefinition.tangent_frame(radial) * Basis(Vector3.UP, heading)
-		_spring = 1.0
-		braking = false
-		contact_time = 0.0
-	else:
-		var cause := "Extend landing gear" if gear_extension < 0.94 else "Reduce approach speed"
-		if water: cause = "Water below · find a shoreline"
-		elif slope <= 0.955: cause = "Slope too steep"
-		_impact(descent, cause)
-		velocity = horizontal * 0.67 + radial * clampf(descent * 0.18, 0.5, 24.0)
+	# Split only low passes that could skip over a whole patch of the
+	# analytic terrain in a single step. Solid geometry always uses a sweep.
+	var samples := 1
+	var travel := velocity.length()*dt
+	if travel>3. and clearance<32.+travel*4.:
+		samples = clampi(ceili(travel/3.),1,12)
+	var step := dt/samples
+	for i in samples:
+		contact.sweep(self,step)
+		var offset := relative+(position-before)
+		if clearance<36.+travel*4.:
+			contact.surface(self,step,planet,sampler,offset)
+		if landed: break
+	vertical_speed = velocity.dot((relative+(position-before)).normalized())
 
 func _impact(speed: float, message: String) -> void:
 	if speed > 9.0 and last_impact < 0.1: AudioMgr.play_ui("hv_armor", -6.0, 0.70)
-	last_impact = clampf(speed / 40.0, 0.0, 1.0)
+	last_impact = maxf(last_impact, clampf(speed / 40.0, 0.0, 1.0))
 	contact_message = message
 	contact_time = 2.0

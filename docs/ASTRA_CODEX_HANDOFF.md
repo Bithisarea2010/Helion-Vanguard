@@ -139,3 +139,12 @@ deployment and recall, controls, HUD and migration checks. Review caught a
 material lifetime defect on cockpit teardown, missing input focus on recall,
 a stale trail after origin shifts and final debris that stopped too early.
 The updated [production record](V2_PRODUCTION.md) lists the reruns and limits.
+
+### Flight handling 2.0.2
+
+Three isolated implementation branches covered mission fighters and camera motion,
+contact dynamics and astronaut movement. Integration added the free-flight controller,
+local approach, terrain checks, overhead view and instrumentation. Combined tests
+caught a hover controller fighting the gear on slopes and a wing striking a tree
+above an otherwise level patch. The final [results](V2_PRODUCTION.md) include the
+integrated handling measurements and the installed release flight.

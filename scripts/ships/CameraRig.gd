@@ -28,6 +28,7 @@ var head_look := Vector2.ZERO       # free-look: x yaw rad, y pitch rad
 # chase framing, derived from the hull's own bounds in _frame_from_hull()
 var _last_center := Vector3.ZERO
 var _chasing := false
+var _chase_shake := Vector3.ZERO
 var _tail_z := 10.8                 # aft-most point of the hull, ship-local
 var _standoff := 9.5                # gap between that point and the lens
 var _rise := 3.6                    # how far above the centreline the lens sits
@@ -197,30 +198,33 @@ func _chase(delta: float) -> void:
 	var cut := not _chasing or moved.length_squared()>6400.
 	_last_center = ship.global_position
 	_chasing = true
-	var response := lerpf(21.,10.8,smooth)
+	var response := lerpf(33., 16., smooth)
 	if cut:
 		global_position = want_pos
 	else:
-		var carry := 1. if Game.settings.reduced_motion else .84
-		var follow := (global_position+moved*carry).lerp(want_pos,1.-exp(-response*delta))
+		# Carry the entire translation and remove last frame's impact offset.
+		# Smoothing only the boom motion keeps the reticle steady in drift.
+		var anchor := global_position - _chase_shake + moved
+		var follow := anchor.lerp(want_pos, 1. - exp(-response * delta))
 		var local := b.transposed()*(follow-ship.global_position)
 		local.z = clampf(local.z,_tail_z+.73*_standoff,_tail_z+_standoff*boost_pull+3.6)
 		global_position = ship.global_position + b*local
 	var aim := -b.z
-	if ship.target and is_instance_valid(ship.target):
+	if Game.settings.aim_assist and not Game.settings.reduced_motion and is_instance_valid(ship.target):
 		var to_t := ship.target.global_position - ship.global_position
 		var range_weight := 1.-smoothstep(1850.,2500.,to_t.length())
 		var alignment := smoothstep(.766,.93,aim.dot(to_t.normalized()))
 		# Use directions here. A distant target used to drag the ship outside
 		# the picture just before crossing the old 40 degree threshold.
-		aim = aim.lerp(to_t.normalized(),.216*range_weight*alignment).normalized()
+		aim = aim.lerp(to_t.normalized(),.055*range_weight*alignment).normalized()
 	var look_pt := ship.global_position + aim*(_standoff*6.) + b.y*(_rise*.35)
 	var desired := Basis.looking_at(look_pt-global_position,b.y)
 	if cut:
 		global_basis = desired
 	else:
-		global_basis = global_basis.orthonormalized().slerp(desired,1.-exp(-response*delta))
-	global_position += global_basis*_shake_off()
+		global_basis = global_basis.orthonormalized().slerp(desired, 1. - exp(-1.5 * response * delta))
+	_chase_shake = global_basis * _shake_off()
+	global_position += _chase_shake
 	var motion: float = .0 if Game.settings.reduced_motion else Game.settings.fov_motion
 	var want_fov := base_fov + clampf(speed / ship.sdef.speed, 0.0, 2.2) * 9.0 * motion
 	# The FTL drive owns the lens while it is engaged: the spool COMPRESSES the
@@ -231,9 +235,8 @@ func _chase(delta: float) -> void:
 		want_fov = base_fov + ship.ftl.fov_offset() * motion
 		fov_rate = 9.0
 	cam.fov = lerpf(cam.fov, want_fov, 1.0 - exp(-fov_rate * delta))
-	# anti-clip: ease the lens in when a rock blocks the view. Snapping to the
-	# hit point (the old behaviour) is far more visible now that the standoff is
-	# long enough for something to actually get between ship and camera.
+	# Keep the lens on the ship side of an obstruction. The follow spring
+	# already eases the camera back out after the line of sight clears.
 	# Skipped in FTL: the hull is intangible there, so a rock the ship flies
 	# straight through must not drag the camera in with it.
 	if ship.ftl and ship.ftl.active():
@@ -245,7 +248,8 @@ func _chase(delta: float) -> void:
 	var hit := space.intersect_ray(q)
 	if hit:
 		var safe: Vector3 = hit.position + (ship.global_position - hit.position).normalized() * 0.6
-		global_position = global_position.lerp(safe, 1.0 - exp(-25.0 * delta))
+		global_position = safe
+		_chase_shake = Vector3.ZERO
 
 func _cockpit(delta: float) -> void:
 	var eye: Vector3 = ship.sdef.get("eye", Vector3(0, .62, -1.6))
